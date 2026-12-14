@@ -20,9 +20,12 @@ data class AppPreferences(
     val appLanguage: String = "id",
     val filesSort: String = "name",
     val showHiddenFiles: Boolean = false,
-    val themeMode: String = "system"
+    val themeMode: String = "system",
+    val terminalPalette: String = "hermes",
+    val chatFocused: Boolean = true
 ) {
     fun normalized() = copy(
+        terminalPalette = TerminalPalette.from(terminalPalette).id,
         terminalFontSize = terminalFontSize.coerceIn(10, 24),
         terminalFont = when (terminalFont) {
             "system", "fira" -> "fira"
@@ -54,6 +57,7 @@ class AppPreferencesStore(context: Context) : AutoCloseable {
     init { prefs.registerOnSharedPreferenceChangeListener(listener) }
 
     private fun read() = AppPreferences(
+        terminalPalette = prefs.getString("terminal_palette", "hermes") ?: "hermes",
         terminalFontSize = prefs.getInt("terminal_font_size", 12),
         terminalFont = prefs.getString("terminal_font", "jetbrains") ?: "jetbrains",
         extraKeys = prefs.getBoolean("extra_keys", true),
@@ -61,6 +65,7 @@ class AppPreferencesStore(context: Context) : AutoCloseable {
         previewPaste = prefs.getBoolean("preview_paste", true),
         chatFontSize = prefs.getInt("chat_font_size", 15),
         chatTimestamps = prefs.getBoolean("chat_timestamps", false),
+        chatFocused = prefs.getBoolean("chat_focused", true),
         chatEnterSends = prefs.getBoolean("chat_enter_sends", false),
         answerStyle = prefs.getString("answer_style", "steps") ?: "steps",
         chatEffort = prefs.getString("chat_effort", "") ?: "",
@@ -74,6 +79,7 @@ class AppPreferencesStore(context: Context) : AutoCloseable {
     fun update(value: AppPreferences) {
         val next = value.normalized()
         prefs.edit()
+            .putString("terminal_palette", next.terminalPalette)
             .putInt("terminal_font_size", next.terminalFontSize)
             .putString("terminal_font", next.terminalFont)
             .putBoolean("extra_keys", next.extraKeys)
@@ -81,6 +87,7 @@ class AppPreferencesStore(context: Context) : AutoCloseable {
             .putBoolean("preview_paste", next.previewPaste)
             .putInt("chat_font_size", next.chatFontSize)
             .putBoolean("chat_timestamps", next.chatTimestamps)
+            .putBoolean("chat_focused", next.chatFocused)
             .putBoolean("chat_enter_sends", next.chatEnterSends)
             .putString("answer_style", next.answerStyle)
             .putString("chat_effort", next.chatEffort)

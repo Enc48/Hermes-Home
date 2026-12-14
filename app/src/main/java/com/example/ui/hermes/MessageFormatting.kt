@@ -50,17 +50,25 @@ fun parseMessageBlocks(raw: String): List<MessageBlock> {
     val paragraph = mutableListOf<String>()
     val code = mutableListOf<String>()
     val table = mutableListOf<List<String>>()
-    var inCode = false
+    var fenceLength = 0
     var language = ""
     fun flushParagraph() { if (paragraph.isNotEmpty()) { blocks.add(MessageBlock.Prose(paragraph.joinToString("\n"))); paragraph.clear() } }
     fun flushTable() { if (table.isNotEmpty()) { blocks.add(MessageBlock.Table(table.toList())); table.clear() } }
     for (line in raw.lines()) {
         val trimmed = line.trimStart()
-        if (trimmed.startsWith("```")) {
-            if (inCode) { blocks.add(MessageBlock.Code(code.joinToString("\n"), language)); code.clear() }
-            else { flushParagraph(); flushTable(); language = trimmed.removePrefix("```").trim() }
-            inCode = !inCode
-        } else if (inCode) code.add(line)
+        val ticks = trimmed.takeWhile { it == '`' }.length
+        if (fenceLength > 0) {
+            if (ticks >= fenceLength && trimmed.drop(ticks).isBlank()) {
+                blocks.add(MessageBlock.Code(code.joinToString("\n"), language))
+                code.clear()
+                fenceLength = 0
+            } else code.add(line)
+        } else if (ticks >= 3) {
+            flushParagraph()
+            flushTable()
+            language = trimmed.drop(ticks).trim()
+            fenceLength = ticks
+        }
         else if (trimmed.startsWith('|') && trimmed.count { it == '|' } >= 2) {
             flushParagraph()
             val cells = trimmed.trim().trim('|').split('|').map(String::trim)
@@ -78,7 +86,7 @@ fun parseMessageBlocks(raw: String): List<MessageBlock> {
             }
         }
     }
-    if (inCode) blocks.add(MessageBlock.Code(code.joinToString("\n"), language))
+    if (fenceLength > 0) blocks.add(MessageBlock.Code(code.joinToString("\n"), language))
     flushParagraph(); flushTable()
     return blocks
 }
@@ -101,11 +109,11 @@ fun formatInline(text: String): AnnotatedString = buildAnnotatedString {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HermesMessageBody(raw: String, fontSize: Int = 15, textColor: Color = MaterialTheme.colorScheme.onSurface,
-    onRun: ((String) -> Unit)? = null, onTerminal: ((String) -> Unit)? = null, fillWidth: Boolean = true) {
+    onRun: ((String) -> Unit)? = null, onTerminal: ((String) -> Unit)? = null, fillWidth: Boolean = true, typing: Boolean = false) {
     val blocks = remember(raw) { parseMessageBlocks(raw) }
     val context = LocalContext.current
     val dark = IsDarkAppearance
-    Column(if (fillWidth) Modifier.fillMaxWidth() else Modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(if (typing) Modifier.fillMaxWidth().testTag("typing_reply") else if (fillWidth) Modifier.fillMaxWidth() else Modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         blocks.forEach { block -> when (block) {
             is MessageBlock.Prose -> Text(remember(block.text) { formatInline(block.text) }, color = textColor,
                 fontFamily = FontFamily.SansSerif,
@@ -129,7 +137,7 @@ fun HermesMessageBody(raw: String, fontSize: Int = 15, textColor: Color = Materi
                 Column(Modifier.fillMaxWidth().background(CodeSurface, shape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)) {
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(block.language.ifBlank { tr("Teks", "Text") }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                        IconButton(onClick = {
+                        if (!typing) IconButton(onClick = {
                             (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Kode", block.text))
                         }, modifier = Modifier.size(44.dp).testTag("copy_code_button")) {
                             Icon(Icons.Default.ContentCopy, tr("Salin kode", "Copy code"), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(19.dp))
@@ -140,7 +148,7 @@ fun HermesMessageBody(raw: String, fontSize: Int = 15, textColor: Color = Materi
                         lineHeight = (fontSize * 1.45f).sp, modifier = Modifier.fillMaxWidth()
                             .horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp))
                 }
-                if (isShellCode(block.language) && (onRun != null || onTerminal != null)) FlowRow(
+                if (!typing && isShellCode(block.language) && (onRun != null || onTerminal != null)) FlowRow(
                     Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     if (onRun != null) TextButton(onClick = { onRun(block.text) }, contentPadding = PaddingValues(horizontal = 8.dp),

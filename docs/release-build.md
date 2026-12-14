@@ -26,6 +26,8 @@ The manual **Prepare signed release beta** workflow builds a signed release APK,
 
 To retry Android runtime checks without rebuilding the app, run **Test signed beta on Android** with the preparation run ID. The signed artifact must still be available.
 
+For in-app discovery, increment `versionCode` for **every** published update, even when only the beta number changes. The signed beta workflow embeds `<!-- hermes-version-code: N -->` in release notes. The app scans the 20 most recent published releases, including prereleases, for this marker, a `vX.Y.Z` or `vX.Y.Z-beta.N` tag and the exact `Hermes-Home-<tag>.apk` asset with a GitHub SHA-256 digest. Preview builds only consider `Hermes-Home-Preview-<tag>.apk`, which the main release workflow does not publish. The package and the app's current signing certificate must match; never publish debug builds as updates.
+
 The separate **Verify Android app** workflow runs for pushes/pull requests and does not publish Releases or receive the beta signing secrets. Its debug artifact is a development build and cannot be assumed to update an existing beta installation.
 
 Debug and compact builds use package `com.aistudio.homeserver.thns.preview` and a development certificate. They install beside the main app. Removing the suffix alone does not make a preview compatible with the original release: both the main package and original signing identity must match. See [update compatibility](update-compatibility.md).

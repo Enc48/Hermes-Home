@@ -1,5 +1,19 @@
 package com.example.ui.hermes
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.delay
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
+import com.example.data.model.LlmProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -18,7 +32,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,58 +40,21 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SmartToy
-import androidx.compose.material.icons.filled.Forum
-import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.key.isShiftPressed
 import com.example.data.preferences.AppPreferences
 import androidx.compose.runtime.Composable
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -90,13 +66,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -105,27 +75,14 @@ import androidx.compose.ui.unit.sp
 import com.example.data.hermes.ChatMessage
 import com.example.data.hermes.HermesApiClient
 import com.example.data.hermes.HermesChatSession
-import com.example.data.model.ConnectionProfile
 import com.example.data.model.ServerConfig
 import com.example.data.security.EncryptedStorage
-import com.example.ui.components.CustomScreenHeader
-import com.example.ui.components.PillChip
 import com.example.ui.theme.BurntOrange
 import com.example.ui.theme.BurntOrangeBadgeBg
-import com.example.ui.theme.BurntOrangeBorder
-import com.example.ui.theme.BurntOrangePillBg
-import com.example.ui.theme.NavyCardBorder
-import com.example.ui.theme.NavyDarkBackground
 import com.example.ui.theme.NavyDarkBorder
-import com.example.ui.theme.NavyDarkCard
 import com.example.ui.theme.NavyDarkSurface
-import com.example.ui.theme.TerminalBg
-import com.example.ui.theme.TerminalCyan
-import com.example.ui.theme.TerminalGreen
-import com.example.ui.theme.TerminalRed
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.UserMessageSurface
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -133,7 +90,6 @@ import java.util.Locale
 import com.example.ui.i18n.tr
 import java.util.UUID
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HermesChatScreen(
     hermesClient: HermesApiClient,
@@ -147,15 +103,18 @@ fun HermesChatScreen(
     preferences: AppPreferences = AppPreferences(),
     onOpenSettings: () -> Unit = {},
     onOpenConnectionSettings: () -> Unit = onOpenSettings,
-    onPreferencesUpdated: (AppPreferences) -> Unit = {}
+    onPreferencesUpdated: (AppPreferences) -> Unit = {},
+    attachment: Pair<String, String>? = null,
+    onRemoveAttachment: () -> Unit = {},
+    isTabActive: Boolean = true
 ) {
     val context = LocalContext.current
-    val keyboardController = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     var pendingCommand by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     val listState = rememberLazyListState()
 
     var inputText by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var followReply by remember { mutableStateOf(true) }
     var isSending by remember { mutableStateOf(false) }
     var isRunningServerCommand by remember { mutableStateOf(false) }
     var sessionLoaded by remember { mutableStateOf(false) }
@@ -163,27 +122,77 @@ fun HermesChatScreen(
     var modelQuery by remember { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
     var commandMenu by remember { mutableStateOf(false) }
-    LaunchedEffect(modelPicker) { if (modelPicker) keyboardController?.hide() }
+    var suggestCommands by remember { mutableStateOf(false) }
 
-    var currentSessionId by remember {
-        mutableStateOf(encryptedStorage?.getActiveChatSessionId() ?: UUID.randomUUID().toString())
-    }
+    var currentSessionId by remember { mutableStateOf(UUID.randomUUID().toString()) }
     var currentSessionTitle by remember { mutableStateOf("Obrolan Baru") }
     var showHistorySheet by remember { mutableStateOf(false) }
-    var savedSessions by remember { mutableStateOf<List<HermesChatSession>>(emptyList()) }
-
-    fun refreshSavedSessions() {
-        if (encryptedStorage != null) {
-            savedSessions = encryptedStorage.loadChatSessions()
+    var savedSessions by remember { mutableStateOf<List<HermesChatSession>?>(null) }
+    var historyRevision by remember { mutableStateOf(0) }
+    var createdAt by remember { mutableStateOf(System.currentTimeMillis()) }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val colors = MaterialTheme.colorScheme
+    var picked by remember(currentSessionId, attachment) { mutableStateOf<ChatUpload?>(null) }
+    var picking by remember { mutableStateOf(false) }
+    val upload = remember(attachment, picked) { attachment?.let { ChatUpload.Document(it.first, it.second) } ?: picked }
+    val pick = rememberUploadPicker({ picked = it }, { picking = it })
+    var replying by remember(currentSessionId) { mutableStateOf<ChatMessage?>(null) }
+    var failedPhoto by remember(currentSessionId, serverConfig.hermesBaseUrl, serverConfig.hermesProvider, serverConfig.hermesModel) {
+        mutableStateOf<String?>(null)
+    }
+    var typingId by remember(currentSessionId) { mutableStateOf<String?>(null) }
+    val visibleChars = remember { mutableIntStateOf(0) }
+    val busy = isSending || isRunningServerCommand || !sessionLoaded || picking
+    fun jumpTo(id: String) {
+        val index = messages.indexOfFirst { it.id == id }
+        if (index >= 0) {
+            followReply = false
+            scope.launch { listState.animateScrollToItem(index) }
+        }
+    }
+    fun removeUpload() { picked = null; onRemoveAttachment() }
+    val dragging by listState.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(dragging) {
+        if (dragging) followReply = false
+    }
+    LaunchedEffect(typingId, isTabActive) {
+        val id = typingId ?: return@LaunchedEffect
+        val reply = messages.lastOrNull()?.takeIf { it.id == id }
+        if (!isTabActive || reply == null) { typingId = null; return@LaunchedEffect }
+        // The complete reply is already saved. Only animate this newly received answer.
+        val size = reply.content.length
+        val duration = (size.coerceAtMost(220) * 13L).coerceIn(200L, 2400L)
+        val start = withFrameNanos { it }
+        var shown = 0
+        while (shown < size) {
+            delay(30)
+            val elapsed = (withFrameNanos { it } - start) / 1_000_000
+            shown = (elapsed.coerceAtMost(duration) * size / duration).toInt().coerceAtLeast(1)
+            if (shown < size && reply.content[shown - 1].isHighSurrogate()) shown++
+            visibleChars.intValue = shown
+            // Include the end spacer in the same layout pass as the growing text.
+            if (followReply && !listState.isScrollInProgress) listState.requestScrollToItem(messages.size)
+        }
+        typingId = null
+    }
+    LaunchedEffect(showHistorySheet, historyRevision) {
+        savedSessions = if (showHistorySheet) withContext(Dispatchers.IO) {
+            encryptedStorage?.loadChatSessions().orEmpty()
+        } else null
+    }
+    LaunchedEffect(showHistorySheet, modelPicker, isTabActive, attachment) {
+        if (showHistorySheet || modelPicker || !isTabActive || attachment != null) {
+            commandMenu = false
+            suggestCommands = false
+            if (isTabActive) focus.clearFocus()
         }
     }
 
     fun autoSaveCurrentSession() {
-        if (encryptedStorage == null) return
         val firstUserMsg = messages.firstOrNull { it.role == "user" }?.content?.trim()
         val derivedTitle = when {
             firstUserMsg != null -> {
-                val clean = firstUserMsg.lines().firstOrNull() ?: firstUserMsg
+                val clean = firstUserMsg.substringBefore('\n')
                 if (clean.length > 28) clean.take(28) + "..." else clean
             }
             currentSessionTitle.isNotBlank() && currentSessionTitle != "Obrolan Baru" -> currentSessionTitle
@@ -193,11 +202,11 @@ fun HermesChatScreen(
         val session = HermesChatSession(
             id = currentSessionId,
             title = derivedTitle,
+            createdAt = createdAt,
             updatedAt = System.currentTimeMillis(),
             messages = messages.toList()
         )
-        encryptedStorage.saveChatSession(session)
-        refreshSavedSessions()
+        encryptedStorage?.saveChatSession(session)
     }
 
     fun handleRunOnServer(command: String) {
@@ -208,6 +217,7 @@ fun HermesChatScreen(
             val result = sshTerminalManager?.executeCommand(serverConfig, command)
                 ?: Result.failure(Exception("SSH Manager belum tersedia"))
 
+            followReply = !listState.canScrollForward
             isRunningServerCommand = false
             result.onSuccess { output ->
                 messages.add(
@@ -218,7 +228,6 @@ fun HermesChatScreen(
                     )
                 )
                 autoSaveCurrentSession()
-                listState.animateScrollToItem(messages.lastIndex)
                 Toast.makeText(context, "Selesai dieksekusi di server", Toast.LENGTH_SHORT).show()
             }.onFailure { err ->
                 messages.add(
@@ -230,98 +239,60 @@ fun HermesChatScreen(
                     )
                 )
                 autoSaveCurrentSession()
-                listState.animateScrollToItem(messages.lastIndex)
             }
         }
     }
 
-    fun startNewChatSession(discardCurrent: Boolean = false) {
-        if (!discardCurrent && currentSessionTitle == "Obrolan Baru" && messages.none { it.role == "user" }) {
-            inputText = ""
-            commandMenu = false
-            pendingCommand = null
-            showHistorySheet = false
-            return
-        }
-        if (!discardCurrent) autoSaveCurrentSession()
-        val newSession = HermesChatSession(
-            title = "Obrolan Baru",
-            messages = listOf(
-                ChatMessage(
-                    role = "assistant",
-                    content = "Halo! Saya Hermes Agent di homeserver Anda. Ada yang bisa saya bantu untuk administrasi server atau automasi hari ini?"
-                )
-            )
-        )
-        encryptedStorage?.saveChatSession(newSession)
-        currentSessionId = newSession.id
-        currentSessionTitle = newSession.title
-        inputText = ""
-        commandMenu = false
-        pendingCommand = null
-        messages.clear()
-        messages.addAll(newSession.messages)
-        refreshSavedSessions()
-        Toast.makeText(context, "Memulai obrolan baru", Toast.LENGTH_SHORT).show()
-    }
-
-    fun switchSession(session: HermesChatSession) {
-        autoSaveCurrentSession()
+    fun selectSession(session: HermesChatSession) {
+        showHistorySheet = false
+        if (session.id == currentSessionId) return
         currentSessionId = session.id
+        createdAt = session.createdAt
         currentSessionTitle = session.title
         encryptedStorage?.setActiveChatSessionId(session.id)
+        inputText = ""
+        commandMenu = false
+        onRemoveAttachment()
         messages.clear()
-        messages.addAll(session.messages)
-        showHistorySheet = false
-        Toast.makeText(context, "Melanjutkan: ${session.title}", Toast.LENGTH_SHORT).show()
+        messages.addAll(session.conversation())
     }
 
-    // Initial load from persistent storage
-    LaunchedEffect(Unit) {
+    fun startNewChatSession() {
+        showHistorySheet = false
+        if (messages.isEmpty()) {
+            inputText = ""
+            replying = null
+            removeUpload()
+            commandMenu = false
+            suggestCommands = false
+            return
+        }
+        // Messages are saved on mutation. Never re-save a deleted or unchanged session here.
+        val session = HermesChatSession()
+        encryptedStorage?.saveChatSession(session)
+        selectSession(session)
+    }
+
+    LaunchedEffect(encryptedStorage) {
         if (encryptedStorage != null) {
-            val session = encryptedStorage.getActiveOrLatestChatSession()
+            val session = withContext(Dispatchers.IO) { encryptedStorage.getActiveOrLatestChatSession() }
             currentSessionId = session.id
             currentSessionTitle = session.title
-            if (messages.isEmpty()) {
-                messages.addAll(session.messages)
-            }
-            refreshSavedSessions()
-        } else if (messages.isEmpty()) {
-            messages.add(
-                ChatMessage(
-                    role = "assistant",
-                    content = "Halo! Saya Hermes Agent di homeserver Anda. Ada yang bisa saya bantu untuk administrasi server atau automasi hari ini?"
-                )
-            )
+            createdAt = session.createdAt
+            val existing = messages.mapTo(mutableSetOf()) { it.id }
+            messages.addAll(0, session.conversation().filterNot { it.id in existing })
         }
         sessionLoaded = true
     }
 
-    val slashCommands = remember {
-        listOf(
-            "/model" to "Deteksi atau ganti model",
-            "/models" to "Alias untuk /model",
-            "/history" to "Riwayat percakapan",
-            "/sesi" to "Alias untuk /history",
-            "/status" to "Status koneksi dan model",
-            "/effort" to "Atur effort: low, medium, high, atau default",
-            "/profile" to "Pilih profil jaringan",
-            "/profiles" to "Alias untuk /profile",
-            "/help" to "Daftar perintah",
-            "/start" to "Alias untuk /help",
-            "/clear" to "Bersihkan obrolan",
-            "/reset" to "Alias untuk /clear"
-        )
+    LaunchedEffect(currentSessionId, sessionLoaded) {
+        if (sessionLoaded && messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex)
     }
-
-    // Scroll to bottom when messages list updates
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: messages.lastIndex
-            if (lastVisible >= messages.lastIndex - 2 || messages.last().role == "user") listState.animateScrollToItem(messages.lastIndex)
+    LaunchedEffect(messages.lastOrNull()?.id, isSending, isRunningServerCommand) {
+        if (messages.isNotEmpty() && (messages.last().role == "user" || followReply)) {
+            listState.scrollToItem(if (isSending || isRunningServerCommand) messages.size else messages.lastIndex)
         }
     }
-    LaunchedEffect(currentSessionId) { if (messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex) }
 
     fun copyToClipboard(text: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -361,39 +332,72 @@ fun HermesChatScreen(
         }
     }
 
-    fun doSendMessage(prompt: String) {
+    val photoHint = tr("Pastikan model mendukung foto. Pilih ulang foto jika berganti model.",
+        "Check that the model accepts photos. Select the photo again after switching models.")
+    fun requestReply(userMsg: ChatMessage, photo: String? = null) {
+        failedPhoto = null
+        val history = messages.dropLast(1)
+        isSending = true
+        scope.launch {
+            val result = hermesClient.sendMessage(
+                userMessage = userMsg.content, history = history, config = serverConfig,
+                focused = preferences.chatFocused,
+                responseInstructions = preferences.responseInstructions(),
+                reasoningEffort = preferences.chatEffort.ifBlank { null },
+                replyToId = userMsg.replyToId, photoJpeg = photo
+            )
+            // A fast response can arrive before the outgoing message has been laid out.
+            // Only a drag or an explicit jump to an earlier message stops following.
+            isSending = false
+            val answer = result.fold(
+                onSuccess = { ChatMessage(role = "assistant", content = it) },
+                onFailure = {
+                    failedPhoto = photo
+                    val error = it.localizedMessage ?: "Hermes unavailable"
+                    ChatMessage(role = "assistant", content = if (photo == null) error else
+                        "$error\n$photoHint", isError = true)
+                }
+            )
+            messages.add(answer)
+            if (!answer.isError) {
+                visibleChars.intValue = 0
+                typingId = answer.id
+            }
+            autoSaveCurrentSession()
+        }
+    }
+
+    fun doSendMessage(prompt: String, photo: String? = null) {
         if (prompt.isBlank() || isSending || isRunningServerCommand || !sessionLoaded) return
         val rawPrompt = prompt.trim()
-        val modelCommand = rawPrompt.substringBefore(' ').lowercase()
-        if (modelCommand == "/model" || modelCommand == "/models") {
-            val modelName = rawPrompt.substringAfter(' ', "").trim()
-            inputText = ""
-            modelQuery = modelName
-            modelPicker = true
-            return
+        commandMenu = false
+        suggestCommands = false
+        followReply = true
+        typingId = null
+        failedPhoto = null
+        val command = if (photo == null && replying == null) rawPrompt.substringBefore(' ').lowercase() else ""
+        when (command) {
+            "/model", "/models" -> {
+                modelQuery = rawPrompt.substringAfter(' ', "").trim()
+                inputText = ""
+                modelPicker = true
+                return
+            }
+            "/history", "/sesi" -> { inputText = ""; showHistorySheet = true; return }
+            "/clear", "/reset" -> { inputText = ""; confirmClear = true; return }
         }
-        val userMsg = ChatMessage(role = "user", content = rawPrompt)
+        val userMsg = ChatMessage(role = "user", content = rawPrompt, replyToId = replying?.id, hasPhoto = photo != null)
+        replying = null
         messages.add(userMsg)
         autoSaveCurrentSession()
         inputText = ""
 
         // Process Telegram-like Slash Commands
-        if (rawPrompt.startsWith("/")) {
+        if (command.startsWith("/")) {
             val parts = rawPrompt.split("\\s+".toRegex())
             val cmd = parts.getOrNull(0)?.lowercase() ?: ""
 
             when (cmd) {
-                "/history", "/sesi" -> {
-                    refreshSavedSessions()
-                    showHistorySheet = true
-                    messages.add(ChatMessage(
-                        role = "assistant",
-                        content = "📜 Membuka riwayat obrolan Hermes (${savedSessions.size} sesi tersimpan). Anda dapat memilih percakapan sebelumnya untuk dilanjutkan."
-                    ))
-                    autoSaveCurrentSession()
-                    return
-                }
-
                 "/status" -> {
                     val activeProfileName = encryptedStorage?.loadProfiles()?.find { it.id == encryptedStorage.getActiveProfileId() }?.name ?: "Default"
                     val isConfigured = serverConfig.isHermesConfigured
@@ -445,16 +449,6 @@ fun HermesChatScreen(
                     return
                 }
 
-                "/clear", "/reset" -> {
-                    messages.clear()
-                    messages.add(ChatMessage(
-                        role = "assistant",
-                        content = "Riwayat chat telah dibersihkan. Siap menerima instruksi baru."
-                    ))
-                    autoSaveCurrentSession()
-                    return
-                }
-
                 "/help", "/start" -> {
                     messages.add(ChatMessage(
                         role = "assistant",
@@ -476,246 +470,140 @@ fun HermesChatScreen(
             }
         }
 
-        // Standard LLM Message
-        isSending = true
-        scope.launch {
-            val result = hermesClient.sendMessage(
-                userMessage = userMsg.content,
-                history = messages.dropLast(1),
-                config = serverConfig,
-                useSandboxFallback = !serverConfig.isHermesConfigured,
-                responseInstructions = preferences.responseInstructions(),
-                reasoningEffort = preferences.chatEffort.ifBlank { null }
-            )
-            isSending = false
-            result.onSuccess { reply ->
-                messages.add(ChatMessage(role = "assistant", content = reply))
-                autoSaveCurrentSession()
-            }.onFailure { err ->
-                messages.add(
-                    ChatMessage(
-                        role = "assistant",
-                        content = "Gagal menghubungi Hermes Agent:\n${err.localizedMessage ?: "Unknown error"}\n\nPeriksa IP Tailscale dan Model di tab Settings atau gunakan /model.",
-                        isError = true
-                    )
-                )
-                autoSaveCurrentSession()
+        requestReply(userMsg, photo)
+    }
+
+    val fileQuestion = tr("Jelaskan fungsi berkas ini dan beri saran jika perlu.", "Explain this file and suggest improvements if needed.")
+    val photoQuestion = tr("Jelaskan foto ini.", "Describe this photo.")
+    val send: () -> Unit = {
+        if (!busy) {
+            when (upload) {
+                null -> doSendMessage(inputText)
+                is ChatUpload.Photo -> doSendMessage(inputText.ifBlank { photoQuestion }, upload.jpeg)
+                is ChatUpload.Document -> doSendMessage(upload.prompt(inputText.ifBlank { fileQuestion }))
             }
+            if (upload != null) removeUpload()
         }
     }
 
     pendingCommand?.let { (command, interactive) ->
         val activeTerminal = sshTerminalManager?.activeSession?.value
         val targetConfig = if (interactive) activeTerminal?.lastConfig ?: serverConfig else serverConfig
-        val simulated = !targetConfig.isSshConfigured || (interactive && activeTerminal?.connectionState?.value is com.example.data.ssh.TerminalConnectionState.Connected && activeTerminal.lastConfig == null)
+        val phone = interactive && activeTerminal?.isLocal == true
+        val available = if (phone) activeTerminal?.connectionState?.value is com.example.data.ssh.TerminalConnectionState.Connected
+            else targetConfig.isSshConfigured
         AlertDialog(
             onDismissRequest = { pendingCommand = null },
-            title = { Text(if (interactive) tr("Jalankan perintah di terminal?", "Run this command in the terminal?") else tr("Jalankan perintah di server?", "Run this command on the server?")) },
-            text = { Column {
-                Text(if (simulated) tr("Tujuan: simulasi lokal", "Destination: local simulation") else tr("Tujuan:", "Destination:") + " ${targetConfig.sshUser}@${targetConfig.sshHost}:${targetConfig.sshPort}")
+            title = { Text(if (phone) tr("Tinjau di Terminal HP?", "Review in device terminal?") else if (interactive) tr("Jalankan perintah di terminal?", "Run this command in the terminal?") else tr("Jalankan perintah di server?", "Run this command on the server?")) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(if (!available) tr("Buka Terminal HP atau hubungkan sesi SSH terlebih dahulu.", "Open a device terminal or connect SSH first.")
+                    else if (phone) tr("Tujuan: HP ini. Perintah dibuka di editor, bukan langsung dijalankan.", "Destination: this phone. Review in the editor before running.")
+                    else tr("Tujuan:", "Destination:") + " ${targetConfig.sshUser}@${targetConfig.sshHost}:${targetConfig.sshPort}")
                 Text(command, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(top = 12.dp))
             } },
-            confirmButton = { TextButton(onClick = {
+            confirmButton = { TextButton(enabled = available, onClick = {
                 pendingCommand = null
                 if (interactive) onExecuteInTerminal?.invoke(command) else handleRunOnServer(command)
-            }) { Text(tr("Jalankan", "Run")) } },
+            }) { Text(if (phone) tr("Tinjau", "Review") else tr("Jalankan", "Run")) } },
             dismissButton = { TextButton(onClick = { pendingCommand = null }) { Text(tr("Batal", "Cancel")) } }
         )
     }
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(NavyDarkBackground)
-    ) {
-        val busy = isSending || isRunningServerCommand || !sessionLoaded
-        HermesChatHeader(currentSessionTitle, serverConfig.hermesModel, !busy,
-            onModel = { modelQuery = ""; modelPicker = true },
-            onNew = { startNewChatSession() },
-            onHistory = { refreshSavedSessions(); showHistorySheet = true },
-            onClear = { confirmClear = true })
-
-        if (commandMenu || inputText.startsWith("/")) Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            slashCommands.filter { (cmd, _) -> cmd !in listOf("/models", "/sesi", "/profiles", "/start", "/reset") && (inputText == "/" || !inputText.startsWith("/") || cmd.startsWith(inputText.substringBefore(' '))) }.forEach { (cmd, desc) ->
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(NavyDarkSurface)
-                        .border(1.dp, NavyDarkBorder, RoundedCornerShape(12.dp))
-                        .clickable(enabled = !busy, role = Role.Button) { commandMenu = false; doSendMessage(cmd) }
-                        .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = cmd,
-                        color = BurntOrange,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = desc,
-                        color = TextSecondary,
-                        fontSize = 11.sp
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(2.dp))
-
-        // Message List Area
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(28.dp)
-        ) {
-            items(messages, key = { it.id }, contentType = { it.role }) { msg ->
-                ChatMessageItem(
-                    message = msg,
-                    currentModel = serverConfig.hermesModel,
-                    fontSize = preferences.chatFontSize,
-                    showTime = preferences.chatTimestamps,
-                    onActionClick = { actionType, value ->
-                        if (!busy) {
-                            if (actionType == "select_model") { modelQuery = value; modelPicker = true }
-                            else handleInteractiveAction(actionType, value)
+    val menuVisible = upload == null && replying == null && (commandMenu || suggestCommands)
+    androidx.activity.compose.BackHandler(enabled = isTabActive && menuVisible) { commandMenu = false; suggestCommands = false }
+    CompositionLocalProvider(LocalContentColor provides colors.onBackground) {
+        Column(modifier.fillMaxSize().background(colors.background), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.widthIn(max = 740.dp).fillMaxSize()) {
+                HermesChatHeader(currentSessionTitle, serverConfig.hermesModel, !busy, preferences.chatFocused,
+                    onMode = { onPreferencesUpdated(preferences.copy(chatFocused = it)) },
+                    onModel = { modelQuery = ""; modelPicker = true }, onNew = ::startNewChatSession,
+                    onHistory = { showHistorySheet = true }, onClear = { confirmClear = true },
+                    onSettings = onOpenSettings, onProvider = onOpenConnectionSettings)
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    if (messages.isEmpty()) {
+                        if (sessionLoaded && upload == null && inputText.isBlank() && !picking) {
+                            ChatWelcome(serverConfig.isHermesConfigured, preferences.chatFocused, onOpenConnectionSettings) { inputText = it }
+                        } else if (!sessionLoaded) CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    } else {
+                        LazyColumn(state = listState, modifier = Modifier.fillMaxSize().testTag("chat_messages"),
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                            items(messages, key = { it.id }, contentType = { it.role }) { msg ->
+                                val typing = msg.id == typingId
+                                val display = if (typing) msg.copy(content = msg.content.take(visibleChars.intValue)) else msg
+                                val quote = msg.replyToId?.let { id -> messages.firstOrNull { it.id == id } }
+                                val respond: (ChatMessage) -> Unit = { original ->
+                                    replying = original
+                                    commandMenu = false
+                                    suggestCommands = false
+                                }
+                                ChatMessageItem(message = display, currentModel = serverConfig.hermesModel,
+                                    typing = typing, quote = quote, jump = ::jumpTo, onReply = respond,
+                                    fontSize = preferences.chatFontSize, showTime = preferences.chatTimestamps,
+                                    onActionClick = { type, value ->
+                                        if (!busy) {
+                                            if (type == "select_model") { modelQuery = value; modelPicker = true }
+                                            else handleInteractiveAction(type, value)
+                                        }
+                                    },
+                                    onRunOnServer = if (!typing && !busy && serverConfig.isSshConfigured) ({ cmd -> pendingCommand = cmd to false }) else null,
+                                    onExecuteInTerminal = if (!typing && !busy && onExecuteInTerminal != null) ({ cmd -> pendingCommand = cmd to true }) else null)
+                                if (msg.role == "assistant" && !typing) Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton({ copyToClipboard(msg.content) }, Modifier.size(36.dp).testTag("copy_reply_${msg.id}")) {
+                                        Icon(Icons.Default.ContentCopy, tr("Salin jawaban", "Copy reply"), Modifier.size(15.dp), tint = colors.onSurfaceVariant)
+                                    }
+                                    if (!msg.isError) ReplyAction(msg, respond)
+                                    if (msg.isError && !msg.isExecutionResult && messages.lastOrNull() == msg &&
+                                        messages.getOrNull(messages.lastIndex - 1)?.role == "user" &&
+                                        (!messages[messages.lastIndex - 1].hasPhoto || failedPhoto != null)) {
+                                        TextButton({
+                                            if (messages.lastOrNull() == msg && !isSending) {
+                                                messages.removeAt(messages.lastIndex)
+                                                requestReply(messages.last(), failedPhoto)
+                                            }
+                                        }, Modifier.testTag("retry_reply"), enabled = !busy) { Text(tr("Coba lagi", "Retry")) }
+                                        TextButton(onOpenConnectionSettings, enabled = !busy) { Text(tr("Atur koneksi", "Connection settings")) }
+                                    }
+                                }
+                            }
+                            if (isSending || isRunningServerCommand) item(key = "thinking") { HermesThinkingIndicator(isRunningServerCommand) }
+                            item(key = "end") { Spacer(Modifier.height(1.dp)) }
                         }
-                    },
-                    onRunOnServer = if (!busy) ({ cmd -> pendingCommand = cmd to false }) else null,
-                    onExecuteInTerminal = if (!busy && onExecuteInTerminal != null) ({ cmd -> pendingCommand = cmd to true }) else null
-                )
-            }
-
-            if (isSending) {
-                item(key = "thinking", contentType = "thinking") {
-                    HermesThinkingIndicator()
-                }
-            }
-        }
-
-        val olderMessages by remember { androidx.compose.runtime.derivedStateOf {
-            messages.isNotEmpty() && (listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) < messages.lastIndex - 1
-        } }
-        if (olderMessages) TextButton(onClick = { scope.launch { listState.animateScrollToItem(messages.lastIndex) } }, modifier = Modifier.fillMaxWidth()) { Text(tr("Pesan terbaru", "Latest messages"), color = BurntOrange) }
-        Text(tr("Pesan untuk Hermes", "Message Hermes"), color = TextSecondary, fontSize = 11.sp, modifier = Modifier.padding(start = 20.dp, top = 2.dp))
-        if (isRunningServerCommand) Text(tr("Perintah sedang berjalan…", "Command running…"), color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-        // Keep editing available while a reply is loading; sending waits for completion.
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Pill Container
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(NavyDarkCard)
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp))
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Slash quick toggle button
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .clickable(role = Role.Button) {
-                            commandMenu = !commandMenu
-                        }.semantics { contentDescription = "Perintah chat" },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "/",
-                        color = BurntOrange,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 15.sp
-                    )
-                }
-
-                BasicTextField(
-                    value = inputText,
-                    onValueChange = { inputText = it },
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 6.dp, vertical = 8.dp)
-                        .testTag("hermes_chat_input")
-                        .semantics { contentDescription = "Pesan untuk Hermes" }
-                        .onPreviewKeyEvent { event ->
-                            if (preferences.chatEnterSends && event.key == Key.Enter && event.type == KeyEventType.KeyDown && !event.isShiftPressed) {
-                                if (!busy) doSendMessage(inputText)
-                                true
-                            } else false
-                        },
-                    keyboardOptions = KeyboardOptions(imeAction = if (preferences.chatEnterSends) ImeAction.Send else ImeAction.Default),
-                    keyboardActions = KeyboardActions(onSend = { if (!busy) doSendMessage(inputText) }),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = TextPrimary,
-                        fontSize = preferences.chatFontSize.sp
-                    ),
-                    cursorBrush = SolidColor(BurntOrange),
-                    maxLines = 4,
-                    decorationBox = { innerTextField ->
-                        if (inputText.isEmpty()) {
-                            Text(
-                                text = tr("Tulis pesan…", "Write a message…"),
-                                color = TextSecondary,
-                                fontSize = 13.sp
-                            )
-                        }
-                        innerTextField()
-                    }
-                )
-
-            IconButton(
-                onClick = {
-                    if (!isSending) {
-                        if (inputText.isNotBlank()) {
-                            doSendMessage(inputText)
-                        } else {
-                            Toast.makeText(context, "Ketik pesan untuk Hermes", Toast.LENGTH_SHORT).show()
+                        val showLatest by remember { derivedStateOf { listState.canScrollForward } }
+                        if (showLatest) FilledTonalIconButton({ followReply = true; scope.launch {
+                            listState.animateScrollToItem(listState.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1, 0)
+                        } }, Modifier.align(Alignment.BottomCenter).testTag("chat_latest")) {
+                            Icon(Icons.Default.ArrowDownward, tr("Pesan terbaru", "Latest messages"))
                         }
                     }
-                },
-                enabled = inputText.isNotBlank() && !busy,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(if (inputText.isNotBlank() && !busy) BurntOrange else NavyDarkSurface)
-                    .testTag("hermes_send_button")
-            ) {
-                if (isSending) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = BurntOrange,
-                        strokeWidth = 2.5.dp
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = "Send",
-                        tint = if (inputText.isNotBlank() && !busy) MaterialTheme.colorScheme.onPrimary else TextSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
                 }
-            }
+                if (menuVisible) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val commands = listOf(
+                        "/model" to tr("Ganti model", "Change model"),
+                        "/history" to tr("Riwayat", "History"),
+                        "/status" to tr("Status koneksi", "Connection status"),
+                        "/effort" to tr("Atur effort", "Change effort"),
+                        "/profile" to tr("Pilih profil", "Select profile"),
+                        "/help" to tr("Bantuan", "Help"),
+                        "/clear" to tr("Bersihkan obrolan", "Clear chat")
+                    )
+                    commands.filter { (cmd, _) -> commandMenu || cmd.startsWith(inputText, ignoreCase = true) }.forEach { (cmd, desc) ->
+                        TextButton({ commandMenu = false; suggestCommands = false; inputText = cmd }, enabled = !busy,
+                            modifier = Modifier.testTag("chat_command_$cmd")) {
+                            Text(cmd, fontWeight = FontWeight.Bold)
+                            Text("  $desc", color = colors.onSurfaceVariant, fontSize = 12.sp)
+                        }
+                    }
+                }
+                ChatComposer(inputText, { inputText = it; commandMenu = false; suggestCommands = it == "/" }, preferences, busy, menuVisible,
+                    { replying = null; commandMenu = !menuVisible; suggestCommands = false }, send, upload,
+                    if (upload != null && serverConfig.hermesProvider == "custom") {
+                        android.net.Uri.parse(serverConfig.hermesBaseUrl).host ?: tr("server pilihan", "selected server")
+                    } else LlmProvider.fromId(serverConfig.hermesProvider).label, ::removeUpload,
+                    onPick = pick, loading = picking, reply = replying, cancelReply = { replying = null }, jump = ::jumpTo,
+                    onModel = { modelQuery = ""; modelPicker = true })
             }
         }
-
-        Spacer(modifier = Modifier.height(6.dp))
     }
 
     if (modelPicker) ModelPickerSheet(hermesClient, serverConfig,
@@ -723,236 +611,31 @@ fun HermesChatScreen(
         onDismiss = { modelPicker = false }, onOpenSettings = { modelPicker = false; onOpenConnectionSettings() }, initialQuery = modelQuery)
     if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false }, title = { Text(tr("Bersihkan obrolan ini?", "Clear this chat?")) },
         text = { Text(tr("Pesan pada percakapan ini akan dihapus. Percakapan lain tetap tersimpan.", "Messages in this conversation will be removed. Other conversations are kept.")) },
-        confirmButton = { TextButton(onClick = { messages.clear(); autoSaveCurrentSession(); confirmClear = false }) { Text(tr("Bersihkan", "Clear")) } },
+        confirmButton = { TextButton(onClick = { typingId = null; replying = null; failedPhoto = null; messages.clear(); currentSessionTitle = "Obrolan Baru"; autoSaveCurrentSession(); confirmClear = false }) { Text(tr("Bersihkan", "Clear")) } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(tr("Batal", "Cancel")) } })
 
-    // Modal Bottom Sheet: History & Saved Chat Sessions
-    if (showHistorySheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showHistorySheet = false },
-            sheetState = rememberModalBottomSheetState(),
-            containerColor = NavyDarkBackground,
-            dragHandle = {
-                Box(
-                    modifier = Modifier
-                        .padding(vertical = 10.dp)
-                        .width(40.dp)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(NavyDarkBorder)
-                )
-            }
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 8.dp)
-                    .navigationBarsPadding()
-            ) {
-                // Header
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Default.History,
-                            contentDescription = null,
-                            tint = BurntOrange,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = tr("Riwayat obrolan Hermes", "Hermes chat history"),
-                            color = TextPrimary,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    IconButton(
-                        onClick = { showHistorySheet = false },
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.Close,
-                            contentDescription = "Close",
-                            tint = TextSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                Text(
-                    text = tr("Lanjutkan percakapan sebelumnya atau mulai obrolan baru.", "Continue a conversation or start a new chat."),
-                    color = TextSecondary,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(top = 2.dp, bottom = 14.dp)
-                )
-
-                // Start New Chat Button
-                Button(
-                    onClick = {
-                        showHistorySheet = false
-                                                    startNewChatSession(discardCurrent = true)
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .testTag("start_new_chat_button"),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = BurntOrange)
-                ) {
-                    Icon(
-                        Icons.Default.Add,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = tr("Mulai obrolan baru", "Start new chat"),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Saved Sessions List
-                if (savedSessions.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 36.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = tr("Belum ada riwayat percakapan tersimpan", "No saved conversations yet"),
-                            color = TextSecondary,
-                            fontSize = 13.sp
-                        )
-                    }
-                } else {
-                    Text(
-                        text = "PERCAKAPAN TERSIMPAN (${savedSessions.size})",
-                        color = TextSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
-
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 380.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(savedSessions, key = { it.id }) { session ->
-                            val isCurrent = session.id == currentSessionId
-                            val dateStr = remember(session.updatedAt) {
-                                val sdf = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
-                                sdf.format(Date(session.updatedAt))
-                            }
-                            val messageCount = session.messages.size
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (isCurrent) BurntOrangeBadgeBg else NavyDarkCard)
-                                    .border(
-                                        width = 1.dp,
-                                        color = if (isCurrent) BurntOrange else NavyDarkBorder,
-                                        shape = RoundedCornerShape(12.dp)
-                                    )
-                                    .clickable { switchSession(session) }
-                                    .testTag("chat_session_${session.id}")
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(if (isCurrent) BurntOrange else NavyDarkSurface),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Default.SmartToy,
-                                        contentDescription = null,
-                                        tint = if (isCurrent) NavyDarkBackground else BurntOrange,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.width(10.dp))
-
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = session.title,
-                                            color = TextPrimary,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 13.sp,
-                                            maxLines = 1,
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        )
-                                        if (isCurrent) {
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = "AKTIF",
-                                                color = BurntOrange,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 9.sp
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = "$dateStr • $messageCount pesan",
-                                        color = TextSecondary,
-                                        fontSize = 11.sp
-                                    )
-                                }
-
-                                // Delete Session button
-                                IconButton(
-                                    onClick = {
-                                        encryptedStorage?.deleteChatSession(session.id)
-                                        refreshSavedSessions()
-                                        if (isCurrent) {
-                                            startNewChatSession()
-                                        }
-                                    },
-                                    modifier = Modifier.size(44.dp).testTag("delete_chat_${session.id}")
-                                ) {
-                                    Icon(
-                                        Icons.Default.Delete,
-                                        contentDescription = "Hapus Sesi",
-                                        tint = TextSecondary.copy(alpha = 0.6f),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-            }
-        }
+    if (showHistorySheet) ChatHistory(savedSessions, currentSessionId, { showHistorySheet = false },
+        ::startNewChatSession, ::selectSession) { removed ->
+        encryptedStorage?.deleteChatSession(removed.id)
+        if (removed.id == currentSessionId) {
+            val next = savedSessions.orEmpty().firstOrNull { it.id != removed.id }
+                ?: HermesChatSession().also { encryptedStorage?.saveChatSession(it) }
+            selectSession(next)
+        } else historyRevision++
     }
 }
 
+// Old versions stored the welcome copy as a fake assistant reply.
+internal fun HermesChatSession.conversation(): List<ChatMessage> = messages.dropWhile {
+    it.role == "assistant" && it.content == "Halo! Saya Hermes Agent di homeserver Anda. Ada yang bisa saya bantu untuk administrasi server atau automasi hari ini?"
+}
+
 @Composable
-private fun HermesThinkingIndicator() {
+private fun HermesThinkingIndicator(running: Boolean) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = BurntOrange)
-        Text(tr("Menunggu jawaban Hermes…", "Waiting for Hermes…"), color = TextSecondary, fontSize = 12.sp)
+        Text(if (running) tr("Menjalankan perintah…", "Running command…") else tr("Hermes sedang menjawab…", "Waiting for Hermes…"), color = TextSecondary, fontSize = 12.sp)
     }
 }
 
@@ -964,7 +647,11 @@ fun ChatMessageItem(
     onRunOnServer: ((String) -> Unit)? = null,
     onExecuteInTerminal: ((String) -> Unit)? = null,
     fontSize: Int = 15,
-    showTime: Boolean = false
+    showTime: Boolean = false,
+    typing: Boolean = false,
+    quote: ChatMessage? = null,
+    jump: (String) -> Unit = {},
+    onReply: ((ChatMessage) -> Unit)? = null
 ) {
     val isUser = message.role == "user"
     val bubbleShape = RoundedCornerShape(
@@ -983,10 +670,11 @@ fun ChatMessageItem(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
         ) {
+            if (isUser && onReply != null) ReplyAction(message, onReply)
             Box(
                 modifier = Modifier
-                    .then(if (isUser) Modifier.widthIn(max = 300.dp).clip(bubbleShape).background(UserMessageSurface) else Modifier.fillMaxWidth())
-                    .padding(horizontal = if (isUser) 20.dp else 0.dp, vertical = if (isUser) 16.dp else 0.dp)
+                    .then(if (isUser) Modifier.widthIn(max = 480.dp).clip(bubbleShape).background(MaterialTheme.colorScheme.primaryContainer) else Modifier.fillMaxWidth())
+                    .padding(horizontal = if (isUser) 16.dp else 0.dp, vertical = if (isUser) 11.dp else 0.dp)
             ) {
                 Column {
                     if (message.isError || showTime) {
@@ -994,7 +682,7 @@ fun ChatMessageItem(
                             Text(
                                 text = (if (message.isError) tr("Perlu diperiksa", "Needs attention") else if (isUser) tr("Kamu", "You") else "Hermes") +
                                     if (showTime) "  ${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.timestamp))}" else "",
-                                color = if (message.isError) TerminalRed else TextSecondary,
+                                color = if (message.isError) MaterialTheme.colorScheme.error else TextSecondary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.sp
@@ -1002,12 +690,29 @@ fun ChatMessageItem(
                         }
                         Spacer(Modifier.height(if (isUser) 12.dp else 8.dp))
                     }
-                    SelectionContainer {
+                    if (quote != null) QuotedMessage(quote, { jump(quote.id) })
+                    if (message.hasPhoto) Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.padding(bottom = 6.dp)) {
+                        Icon(Icons.Default.Image, null, Modifier.size(16.dp))
+                        Text(tr("Foto", "Photo"), fontSize = 12.sp)
+                    }
+                    // Keep large SFTP previews out of Markdown layout until explicitly opened.
+                    if (isUser && message.content.length > 1500) {
+                        var expanded by remember(message.id) { mutableStateOf(false) }
+                        SelectionContainer {
+                            Text(if (expanded) message.content else message.content.take(220) + "…",
+                                color = MaterialTheme.colorScheme.onPrimaryContainer, fontSize = fontSize.sp,
+                                lineHeight = (fontSize * 1.5f).sp)
+                        }
+                        TextButton({ expanded = !expanded }, Modifier.testTag("expand_prompt")) {
+                            Text(if (expanded) tr("Ringkas", "Show less") else tr("Lihat selengkapnya", "Show more"))
+                        }
+                    } else SelectionContainer {
                         HermesMessageBody(message.content, fontSize,
-                            textColor = if (message.isError) TerminalRed else TextPrimary,
+                            textColor = if (message.isError) MaterialTheme.colorScheme.error else if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else TextPrimary,
                             onRun = if (message.canOfferCommandActions) onRunOnServer else null,
                             onTerminal = if (message.canOfferCommandActions) onExecuteInTerminal else null,
-                            fillWidth = !isUser)
+                            fillWidth = !isUser, typing = typing)
                     }
 
                     // Interactive Action Buttons (e.g. detected models or profiles)
@@ -1066,166 +771,6 @@ fun ChatMessageItem(
                     }
 
                 }
-            }
-        }
-    }
-}
-
-@Composable
-fun FormattedCodeAndTextMessage(
-    rawContent: String,
-    onRunOnServer: ((String) -> Unit)? = null,
-    onExecuteInTerminal: ((String) -> Unit)? = null
-) {
-    val context = LocalContext.current
-    val segments = remember(rawContent) {
-        rawContent.split("```")
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (i in segments.indices) {
-            val part = segments[i]
-            if (part.isBlank()) continue
-
-            if (i % 2 == 1) {
-                // Code block (inside ``` ... ```)
-                val lines = part.lines()
-                val lang = lines.firstOrNull()?.trim() ?: ""
-                val code = if (lang.isNotEmpty() && !lang.contains(" ")) {
-                    lines.drop(1).joinToString("\n")
-                } else part
-                val cleanCode = code.trim()
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(NavyDarkSurface)
-                        .border(1.dp, NavyDarkBorder, RoundedCornerShape(8.dp))
-                        .padding(8.dp)
-                ) {
-                    // Header bar with Language tag and Action Buttons
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = if (lang.isNotEmpty()) lang.uppercase() else "BASH / CLI",
-                            color = BurntOrange,
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold
-                        )
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            // Copy Code button
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(NavyDarkSurface)
-                                    .border(1.dp, NavyDarkBorder, RoundedCornerShape(6.dp))
-                                    .clickable {
-                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        clipboard.setPrimaryClip(ClipData.newPlainText("Code", cleanCode))
-                                        Toast.makeText(context, "Kode disalin", Toast.LENGTH_SHORT).show()
-                                    }
-                                    .padding(horizontal = 6.dp, vertical = 3.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        Icons.Default.ContentCopy,
-                                        contentDescription = "Salin Kode",
-                                        tint = TextSecondary,
-                                        modifier = Modifier.size(11.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text("Salin", color = TextSecondary, fontSize = 10.sp)
-                                }
-                            }
-
-                            // Run on Server button (Executes directly via SSH and streams back output)
-                            if (onRunOnServer != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(BurntOrange)
-                                        .clickable {
-                                            onRunOnServer(cleanCode)
-                                        }
-                                        .padding(horizontal = 7.dp, vertical = 3.dp)
-                                        .testTag("run_on_server_button")
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            Icons.Default.PlayArrow,
-                                            contentDescription = "Run on Server",
-                                            tint = MaterialTheme.colorScheme.onPrimary,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(3.dp))
-                                        Text(
-                                            "Run on Server",
-                                            color = MaterialTheme.colorScheme.onPrimary,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Optional Run in Interactive Terminal button
-                            if (onExecuteInTerminal != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(BurntOrangePillBg)
-                                        .border(1.dp, BurntOrangeBorder, RoundedCornerShape(6.dp))
-                                        .clickable {
-                                            onExecuteInTerminal(cleanCode)
-                                        }
-                                        .padding(horizontal = 6.dp, vertical = 3.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            Icons.Default.Terminal,
-                                            contentDescription = "Terminal",
-                                            tint = BurntOrange,
-                                            modifier = Modifier.size(11.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(2.dp))
-                                        Text(
-                                            "Terminal",
-                                            color = BurntOrange,
-                                            fontSize = 10.sp
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Text(
-                        text = cleanCode,
-                        color = TerminalGreen,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp
-                    )
-                }
-            } else {
-                // Normal prose text
-                Text(
-                    text = part.trim(),
-                    color = TextPrimary,
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp
-                )
             }
         }
     }

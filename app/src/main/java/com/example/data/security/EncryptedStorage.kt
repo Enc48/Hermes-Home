@@ -10,6 +10,7 @@ import com.example.data.hermes.HermesChatSession
 import com.example.data.model.ConnectionProfile
 import com.example.data.model.ServerConfig
 import com.example.data.model.CustomSnippet
+import com.example.data.model.ServiceLink
 import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer
@@ -340,6 +341,8 @@ class EncryptedStorage(context: Context) {
                         put("timestamp", msg.timestamp)
                         put("isError", msg.isError)
                         put("isServerOutput", msg.isServerOutput)
+                        msg.replyToId?.let { put("replyToId", it) }
+                        if (msg.hasPhoto) put("hasPhoto", true)
                         put("actionType", msg.actionType ?: "")
                         val actionsArr = JSONArray()
                         msg.interactiveActions.forEach { actionsArr.put(it) }
@@ -401,7 +404,9 @@ class EncryptedStorage(context: Context) {
                         isError = m.optBoolean("isError", false),
                         interactiveActions = actList,
                         actionType = actionType,
-                        isServerOutput = m.optBoolean("isServerOutput", false)
+                        isServerOutput = m.optBoolean("isServerOutput", false),
+                        replyToId = m.optString("replyToId", "").ifBlank { null },
+                        hasPhoto = m.optBoolean("hasPhoto", false)
                     )
                 )
             }
@@ -454,17 +459,31 @@ class EncryptedStorage(context: Context) {
     }
 
     fun createDefaultChatSession(): HermesChatSession {
-        val session = HermesChatSession(
-            title = "Obrolan Baru",
-            messages = listOf(
-                ChatMessage(
-                    role = "assistant",
-                    content = "Halo! Saya Hermes Agent di homeserver Anda. Ada yang bisa saya bantu untuk administrasi server atau automasi hari ini?"
-                )
-            )
-        )
+        val session = HermesChatSession()
         saveChatSession(session)
         return session
+    }
+
+    // Scope shortcuts to an SSH destination, including when a terminal is on a non-default host.
+    private fun serviceKey(config: ServerConfig): String {
+        val identity = JSONArray(listOf(config.sshUser, config.sshHost, config.sshPort)).toString()
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(identity.toByteArray())
+        return "services_" + Base64.encodeToString(digest, Base64.NO_WRAP)
+    }
+
+    internal fun loadServices(config: ServerConfig): List<ServiceLink> {
+        val stored = prefs.getString(serviceKey(config), null) ?: return emptyList()
+        val items = JSONArray(decrypt(stored))
+        return List(items.length()) { index ->
+            val item = items.getJSONObject(index)
+            ServiceLink(item.getString("name"), item.getInt("port"), item.getBoolean("https"))
+        }
+    }
+
+    internal fun saveServices(config: ServerConfig, links: List<ServiceLink>) {
+        val items = JSONArray()
+        for (link in links) items.put(JSONObject().put("name", link.name).put("port", link.port).put("https", link.https))
+        prefs.edit().putString(serviceKey(config), encrypt(items.toString())).apply()
     }
 
     // --- Custom Terminal Snippets Storage ---

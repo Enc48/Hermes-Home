@@ -35,6 +35,13 @@ class SshTerminalIntegrationTest {
             keyPairProvider = SimpleGeneratorHostKeyProvider().apply { algorithm = "RSA"; keySize = 2048 }
             setPasswordAuthenticator { user, password, _ -> user == "test" && password == "test-password" }
             setShellFactory { EchoShell().also { shell.set(it) } }
+            setCommandFactory { _, command ->
+                when (command) {
+                    com.example.data.ssh.METRICS_COMMAND -> EchoShell("uptime 123.4\ndisk 1000 250\n")
+                    com.example.data.ssh.DOCKER_COMMAND -> EchoShell("worker|worker:v2|exited\ncache|redis:7|running\n")
+                    else -> error("Unexpected exec command")
+                }
+            }
             start()
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -49,6 +56,15 @@ class SshTerminalIntegrationTest {
             terminal.connect(config)
             waitConnected(terminal)
             awaitOutput("ready>")
+            val metrics = terminal.metrics()
+            assertEquals(123L, metrics.uptimeSeconds)
+            assertEquals(.25f, metrics.root!!.fraction, .001f)
+            val containers = terminal.containers()
+            assertEquals(listOf("cache", "worker"), containers.map { it.name })
+            assertEquals(listOf("running", "exited"), containers.map { it.state })
+            assertFalse(output().contains("redis:7"))
+            assertFalse(output().contains("disk 1000"))
+            assertTrue(shell.get().receivedText().isEmpty())
             val view = TerminalView(context).apply { session = terminal; layout(0, 0, 720, 1000) }
             val input = view.onCreateInputConnection(EditorInfo())
             input.setComposingText("l", 1)

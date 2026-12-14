@@ -1,6 +1,12 @@
 package com.example.ui.settings
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -11,23 +17,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.ui.semantics.selected
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.preferences.AppPreferences
-import com.example.ui.components.TailHarnessCard
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import androidx.compose.ui.res.stringResource
 import com.example.R
 import com.example.ui.i18n.AppLanguage
 import com.example.ui.i18n.tr
@@ -60,132 +60,138 @@ private fun PreferencesHeading() {
 }
 
 @Composable
-private fun AppearancePreferences(value: AppPreferences, onChange: (AppPreferences) -> Unit) {
-        TailHarnessCard {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                PreferenceMenu(tr("Tema", "Theme"), value.themeMode,
-                    listOf("system" to tr("Ikuti perangkat", "Use device setting"), "light" to tr("Terang", "Light"), "dark" to tr("Gelap", "Dark")), "app_theme") {
-                    onChange(value.copy(themeMode = it))
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                PreferenceMenu(tr("Bahasa", "Language"), value.appLanguage,
-                    listOf("system" to tr("Ikuti perangkat", "Use device setting"), "id" to "Indonesia", "en" to "English"), "app_language") {
-                    onChange(value.copy(appLanguage = it)); AppLanguage.apply(it)
-                }
-            }
-        }
+internal fun AppearancePreferences(value: AppPreferences, onChange: (AppPreferences) -> Unit) {
+    ChoiceRow(tr("Tema", "Theme"), value.themeMode, listOf(
+        "system" to tr("Ikuti perangkat", "System"), "light" to tr("Terang", "Light"), "dark" to tr("Gelap", "Dark")
+    ), "app_theme", Icons.Default.Palette) { onChange(value.copy(themeMode = it)) }
+    SettingsDivider()
+    ChoiceRow(tr("Bahasa", "Language"), value.appLanguage, listOf(
+        "system" to tr("Ikuti perangkat", "System"), "id" to "Indonesia", "en" to "English"
+    ), "app_language", Icons.Default.Language) {
+        onChange(value.copy(appLanguage = it))
+        AppLanguage.apply(it)
+    }
 }
 
 @Composable
-private fun TerminalPreferences(value: AppPreferences, onChange: (AppPreferences) -> Unit) {
-        TailHarnessCard {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(tr("Terminal", "Terminal"), color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                FontSizeControl(tr("Ukuran huruf terminal", "Terminal font size"), value.terminalFontSize, 10..24, "terminal_font") {
-                    onChange(value.copy(terminalFontSize = it))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = value.terminalFont == "jetbrains", onClick = { onChange(value.copy(terminalFont = "jetbrains")) }, label = { Text("JetBrains Mono") })
-                    FilterChip(selected = value.terminalFont == "fira", onClick = { onChange(value.copy(terminalFont = "fira")) }, label = { Text("Fira Code") })
-                }
-                Text("user@server:~$ ls -la\nDocuments  scripts  backup", color = Color(0xFF62AE91),
-                    fontSize = value.terminalFontSize.sp, fontFamily = FontFamily(androidx.compose.ui.text.font.Font(if (value.terminalFont == "fira") com.example.R.font.fira_code else com.example.R.font.jetbrains_mono)),
-                    modifier = Modifier.fillMaxWidth().background(Color(0xFF141729), RoundedCornerShape(12.dp)).padding(14.dp))
-                PreferenceSwitch(tr("Tombol tambahan", "Extra keys"), tr("Akses Ctrl, Esc, Tab, dan tombol panah.", "Access Ctrl, Esc, Tab, and arrow keys."), value.extraKeys, "Tombol tambahan") { onChange(value.copy(extraKeys = it)) }
-                PreferenceSwitch(tr("Layar tetap menyala", "Keep screen on"), tr("Hanya saat tab terminal sedang terbuka.", "Only while the terminal tab is open."), value.keepScreenOn, "Layar tetap menyala") { onChange(value.copy(keepScreenOn = it)) }
-                PreferenceSwitch(tr("Tinjau sebelum menempel", "Preview pasted text"), tr("Periksa teks clipboard sebelum dikirim ke terminal.", "Review clipboard text before sending it to the terminal."), value.previewPaste, "Tinjau sebelum menempel") { onChange(value.copy(previewPaste = it)) }
-                Text(tr("Cubit layar terminal untuk mengubah ukuran huruf. Tahan teks untuk memilih dan menyalin sebagian output.", "Pinch the terminal to resize text. Hold text to select and copy output."), color = TextSecondary, fontSize = 12.sp)
+internal fun TerminalPreferences(value: AppPreferences, onChange: (AppPreferences) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        SettingsGroup(tr("Tampilan", "Appearance")) {
+            val font = FontFamily(androidx.compose.ui.text.font.Font(if (value.terminalFont == "fira") R.font.fira_code else R.font.jetbrains_mono))
+            Column(Modifier.fillMaxWidth().padding(12.dp).background(com.example.ui.terminal.ShellCanvas, RoundedCornerShape(12.dp)).padding(14.dp)) {
+                Text("user@server:~$ ls", fontFamily = font, color = com.example.ui.terminal.ShellAccent,
+                    fontSize = value.terminalFontSize.sp, lineHeight = (value.terminalFontSize + 7).sp)
+                Text("docs  scripts  logs", fontFamily = font, color = com.example.ui.terminal.ShellInk,
+                    fontSize = value.terminalFontSize.sp, lineHeight = (value.terminalFontSize + 7).sp)
             }
-        }
-}
-
-@Composable
-private fun ChatPreferences(value: AppPreferences, onChange: (AppPreferences) -> Unit) {
-        TailHarnessCard {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(tr("Chat Hermes", "Hermes chat"), color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                FontSizeControl(tr("Ukuran teks chat", "Chat text size"), value.chatFontSize, 12..22, "chat_font") { onChange(value.copy(chatFontSize = it)) }
-                Text(tr("Pesan dan jawaban Hermes akan memakai ukuran ini.", "Messages and replies use this text size."), color = TextPrimary, fontSize = value.chatFontSize.sp)
-                PreferenceSwitch(tr("Waktu pesan", "Message timestamps"), tr("Jam pengiriman di setiap pesan.", "Show the time on each message."), value.chatTimestamps, "Waktu pesan") { onChange(value.copy(chatTimestamps = it)) }
-                PreferenceSwitch(tr("Enter untuk mengirim", "Enter to send"), tr("Saat mati, Enter membuat baris baru. Shift+Enter selalu membuat baris baru.", "When off, Enter inserts a new line. Shift+Enter always inserts a new line."), value.chatEnterSends, "Enter untuk mengirim") { onChange(value.copy(chatEnterSends = it)) }
-                Text(tr("Cara Hermes menjawab", "Response style"), color = TextPrimary, fontWeight = FontWeight.SemiBold)
-                listOf("concise" to tr("Ringkas", "Concise"), "steps" to tr("Langkah kerja", "Step by step"), "detailed" to tr("Terperinci", "Detailed")).forEach { (style, title) ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        RadioButton(selected = value.answerStyle == style, onClick = { onChange(value.copy(answerStyle = style)) })
-                        Text(title, color = TextPrimary)
-                    }
-                }
-                Text(tr("Effort penalaran", "Reasoning effort"), color = TextPrimary, fontWeight = FontWeight.SemiBold)
-                Text(tr("Default mengikuti model. Model yang tidak dikenal dukungan effort-nya akan memakai default. Ubah kapan saja dengan /effort.", "Default follows the model. Unknown model support falls back to its default. You can also change it with /effort."), color = TextSecondary, fontSize = 12.sp)
-                listOf(
-                    listOf("" to tr("Default", "Default"), "low" to "Low"),
-                    listOf("medium" to "Medium", "high" to "High")
-                ).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { (effort, label) ->
-                            FilterChip(selected = value.chatEffort == effort, onClick = { onChange(value.copy(chatEffort = effort)) }, label = { Text(label) }, modifier = Modifier.testTag("chat_effort_${effort.ifBlank { "default" }}"))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("jetbrains" to "JetBrains Mono", "fira" to "Fira Code").forEach { (id, label) ->
+                    val selected = value.terminalFont == id
+                    Surface(Modifier.weight(if (id == "jetbrains") 1.35f else 1f), shape = RoundedCornerShape(11.dp),
+                        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer) {
+                        Box(Modifier.heightIn(min = 48.dp).selectable(selected, role = Role.RadioButton, onClick = { onChange(value.copy(terminalFont = id)) })
+                            .padding(6.dp), contentAlignment = Alignment.Center) {
+                            Text(label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 17.sp,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else TextSecondary)
                         }
                     }
                 }
-                OutlinedTextField(value.hermesInstructions, { onChange(value.copy(hermesInstructions = it.take(2000))) },
-                    label = { Text(tr("Instruksi tambahan untuk Hermes", "Additional instructions for Hermes")) },
-                    placeholder = { Text(tr("Contoh: jelaskan perintah sebelum memberi langkah berikutnya", "For example: explain each command before the next step")) },
-                    supportingText = { Text(tr("Dipakai pada pesan berikutnya.", "Applied to your next message.") + " ${value.hermesInstructions.length}/2000") },
-                    minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth().testTag("hermes_instructions"))
+            }
+            FontSizeControl(tr("Ukuran huruf", "Font size"), value.terminalFontSize, 10..24, "terminal_font") {
+                onChange(value.copy(terminalFontSize = it))
             }
         }
+        SettingsGroup(tr("Saat memakai terminal", "Terminal controls")) {
+            PreferenceSwitch(tr("Tombol tambahan", "Extra keys"), tr("Ctrl, Esc, panah, dan F1–F12", "Ctrl, Esc, arrows and F1–F12"), value.extraKeys, "Tombol tambahan") { onChange(value.copy(extraKeys = it)) }
+            SettingsDivider(false)
+            PreferenceSwitch(tr("Layar tetap menyala", "Keep screen on"), tr("Selama Terminal terbuka", "While Terminal is open"), value.keepScreenOn, "Layar tetap menyala") { onChange(value.copy(keepScreenOn = it)) }
+            SettingsDivider(false)
+            PreferenceSwitch(tr("Tinjau sebelum menempel", "Preview pasted text"), tr("Periksa teks sebelum dikirim", "Review text before sending"), value.previewPaste, "Tinjau sebelum menempel") { onChange(value.copy(previewPaste = it)) }
+        }
+        Text(tr("Cubit layar untuk mengubah ukuran huruf. Tahan teks untuk memilihnya.", "Pinch to resize text. Touch and hold to select it."),
+            Modifier.padding(horizontal = 4.dp), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+    }
 }
 
 @Composable
-private fun ResetPreferences(onChange: (AppPreferences) -> Unit) {
-        TextButton(onClick = { onChange(AppPreferences()); AppLanguage.apply("id") }, modifier = Modifier.testTag("reset_app_preferences")) { Text(tr("Pulihkan pengaturan aplikasi", "Reset app preferences")) }
-}
-
-@Composable
-private fun PreferenceMenu(label: String, selected: String, options: List<Pair<String, String>>, tag: String, onSelect: (String) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        TextButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag("${tag}_picker"),
-            contentPadding = PaddingValues(vertical = 12.dp), shape = RoundedCornerShape(10.dp)) {
-            Column(Modifier.weight(1f), horizontalAlignment = androidx.compose.ui.Alignment.Start) {
-                Text(label, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Text(options.firstOrNull { it.first == selected }?.second.orEmpty(), color = TextSecondary, fontSize = 13.sp)
-            }
-            Icon(Icons.Default.ExpandMore, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(20.dp))
+internal fun ChatPreferences(value: AppPreferences, onChange: (AppPreferences) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        SettingsGroup(tr("Pesan", "Messages")) {
+            Text(tr("Ini contoh ukuran teks chat.", "This is a sample chat message."),
+                Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(14.dp)).padding(12.dp),
+                color = MaterialTheme.colorScheme.onPrimaryContainer, fontSize = value.chatFontSize.sp, lineHeight = (value.chatFontSize + 7).sp)
+            FontSizeControl(tr("Ukuran teks", "Text size"), value.chatFontSize, 12..22, "chat_font") { onChange(value.copy(chatFontSize = it)) }
+            SettingsDivider(false)
+            PreferenceSwitch(tr("Tampilkan waktu", "Show timestamps"), "", value.chatTimestamps, "Waktu pesan") { onChange(value.copy(chatTimestamps = it)) }
+            SettingsDivider(false)
+            PreferenceSwitch(tr("Enter untuk mengirim", "Enter to send"), tr("Shift+Enter untuk baris baru", "Shift+Enter for a new line"), value.chatEnterSends, "Enter untuk mengirim") { onChange(value.copy(chatEnterSends = it)) }
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { (key, title) ->
-                val isSelected = key == selected
-                DropdownMenuItem(text = { Text(title, fontWeight = if (key == selected) FontWeight.SemiBold else FontWeight.Normal) },
-                    leadingIcon = { if (key == selected) Icon(Icons.Default.Check, null, Modifier.size(18.dp)) else Spacer(Modifier.size(18.dp)) },
-                    onClick = { expanded = false; onSelect(key) }, modifier = Modifier.testTag("${tag}_$key").semantics { this.selected = isSelected })
+        SettingsGroup(tr("Jawaban Hermes", "Hermes responses")) {
+            ChoiceRow(tr("Mode chat", "Chat mode"), if (value.chatFocused) "focused" else "general", listOf(
+                "focused" to tr("Server & Web", "Server & Web"), "general" to tr("Bebas", "General")
+            ), "chat_mode", hint = tr("Server & Web membatasi topik ke infrastruktur dan pengembangan web. Bebas untuk topik umum.",
+                "Server & Web focuses on infrastructure and web development. General allows other topics.")) {
+                onChange(value.copy(chatFocused = it == "focused"))
             }
+            SettingsDivider(false)
+            ChoiceRow(tr("Gaya jawaban", "Response style"), value.answerStyle, listOf(
+                "concise" to tr("Ringkas", "Concise"), "steps" to tr("Langkah kerja", "Step by step"), "detailed" to tr("Terperinci", "Detailed")
+            ), "answer_style") { onChange(value.copy(answerStyle = it)) }
+            SettingsDivider(false)
+            ChoiceRow(tr("Penalaran", "Reasoning"), value.chatEffort, listOf(
+                "" to tr("Otomatis", "Default"), "low" to tr("Rendah", "Low"), "medium" to tr("Sedang", "Medium"), "high" to tr("Tinggi", "High")
+            ), "chat_effort", hint = tr("Otomatis mengikuti model. Gunakan /effort untuk mengubahnya pada model yang mendukung.",
+                "Default follows the model. Use /effort to change it on supported models.")) { onChange(value.copy(chatEffort = it)) }
+            OutlinedTextField(value.hermesInstructions, { onChange(value.copy(hermesInstructions = it.take(2000))) },
+                label = { Text(tr("Instruksi tambahan", "Additional instructions")) },
+                placeholder = { Text(tr("Misalnya, jelaskan setiap perintah", "For example, explain each command")) },
+                supportingText = { Text(tr("Mulai pesan berikutnya", "Applies to the next message") + " · ${value.hermesInstructions.length}/2000") },
+                shape = RoundedCornerShape(12.dp), minLines = 2, maxLines = 5,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).testTag("hermes_instructions"))
         }
     }
 }
 
 @Composable
+internal fun ResetPreferences(onChange: (AppPreferences) -> Unit) {
+    var confirm by remember { mutableStateOf(false) }
+    TextButton(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth().testTag("reset_app_preferences")) {
+        Text(tr("Pulihkan pengaturan aplikasi", "Reset app preferences"), color = MaterialTheme.colorScheme.error)
+    }
+    if (confirm) AlertDialog(onDismissRequest = { confirm = false },
+        title = { Text(tr("Pulihkan pengaturan?", "Reset preferences?")) },
+        text = { Text(tr("Preferensi aplikasi akan kembali ke nilai awal. Profil server dan riwayat chat tetap ada.",
+            "Restore app defaults without deleting server profiles or chat history.")) },
+        confirmButton = { TextButton(onClick = { confirm = false; onChange(AppPreferences()); AppLanguage.apply("id") },
+            modifier = Modifier.testTag("confirm_reset")) { Text(tr("Pulihkan", "Reset")) } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text(tr("Batal", "Cancel")) } })
+}
+
+@Composable
 private fun FontSizeControl(label: String, size: Int, range: IntRange, tag: String, onChange: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(label, color = TextPrimary, fontSize = 14.sp)
-            Text("$size sp", color = TextSecondary, fontSize = 13.sp, modifier = Modifier.testTag("${tag}_value"))
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
+        Row(Modifier.background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp)), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { onChange(size - 1) }, enabled = size > range.first, modifier = Modifier.testTag("${tag}_decrease")) {
+                Icon(Icons.Default.Remove, tr("Perkecil teks", "Decrease text size"), modifier = Modifier.size(20.dp))
+            }
+            Text("$size sp", color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("${tag}_value"))
+            IconButton(onClick = { onChange(size + 1) }, enabled = size < range.last, modifier = Modifier.testTag("${tag}_increase")) {
+                Icon(Icons.Default.Add, tr("Perbesar teks", "Increase text size"), modifier = Modifier.size(20.dp))
+            }
         }
-        OutlinedButton(onClick = { onChange(size - 1) }, enabled = size > range.first,
-            modifier = Modifier.testTag("${tag}_decrease"), contentPadding = PaddingValues(horizontal = 14.dp)) { Text("A−") }
-        Spacer(Modifier.width(8.dp))
-        OutlinedButton(onClick = { onChange(size + 1) }, enabled = size < range.last,
-            modifier = Modifier.testTag("${tag}_increase"), contentPadding = PaddingValues(horizontal = 14.dp)) { Text("A+") }
     }
 }
 
 @Composable
 private fun PreferenceSwitch(title: String, summary: String, checked: Boolean, tag: String, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange).testTag(tag)
+        .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, color = TextPrimary, fontSize = 14.sp)
-            Text(summary, color = TextSecondary, fontSize = 12.sp, lineHeight = 17.sp)
+            Text(title, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium)
+            if (summary.isNotEmpty()) Text(summary, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
         }
-        Switch(checked, onChange, modifier = Modifier.testTag(tag).semantics { contentDescription = title })
+        Switch(checked, null)
     }
 }

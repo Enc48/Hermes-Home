@@ -54,7 +54,7 @@ class PerformanceInteractionTest {
         compose.onNodeWithTag("tab_terminal").assertIsSelected()
         bar.performTouchInput { up() }
         compose.mainClock.autoAdvance = true
-        compose.onNodeWithTag("tab_hermes").assertIsSelected()
+        compose.onNodeWithTag("tab_home").assertIsSelected()
     }
 
     @OptIn(ExperimentalLayoutApi::class)
@@ -130,6 +130,7 @@ class PerformanceInteractionTest {
         assertEquals("Jelaskan sebelum menjalankan", preferences.value.hermesInstructions)
         compose.onNodeWithTag("preferences_list").performScrollToIndex(4)
         compose.onNodeWithTag("reset_app_preferences").performClick()
+        compose.onNodeWithTag("confirm_reset").performClick()
         assertEquals(AppPreferences(), preferences.value)
     }
 

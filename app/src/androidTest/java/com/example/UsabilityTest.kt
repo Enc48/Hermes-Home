@@ -65,6 +65,23 @@ class UsabilityTest {
         com.example.data.ssh.SshSessionHost.close()
     }
 
+    private fun waitForTag(tag: String) {
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun openApp() {
+        compose.setContent { MyApplicationTheme { MainContentScreen() } }
+        waitForTag("tab_terminal")
+    }
+
+    @Test fun encryptedChatRestoresQuoteAndPhotoIndicator() {
+        val earlier = ChatMessage(role = "assistant", content = "Contoh")
+        val reply = ChatMessage(role = "user", content = "Lihat ini", replyToId = earlier.id, hasPhoto = true)
+        val session = HermesChatSession(messages = listOf(earlier, reply))
+        EncryptedStorage(context).saveChatSession(session)
+        assertEquals(session, EncryptedStorage(context).loadChatSession(session.id))
+    }
+
     @Test fun chatSpacingAndCodeOnlyCopyAtPhoneWidth() {
         val messages = listOf(
             ChatMessage(role = "user", content = "cek kecepatan internet"),
@@ -73,7 +90,7 @@ class UsabilityTest {
         )
         EncryptedStorage(context).saveChatSession(HermesChatSession(title = "Cek koneksi", messages = messages))
         AppPreferencesStore(context).use { it.update(AppPreferences(chatTimestamps = true)) }
-        compose.setContent { MyApplicationTheme { MainContentScreen() } }
+        openApp()
         compose.onNodeWithTag("tab_hermes").performClick()
         compose.onNodeWithTag("chat_message_${messages.first().id}").performScrollTo()
         compose.onAllNodesWithContentDescription("Copy message").assertCountEquals(0)
@@ -101,12 +118,12 @@ class UsabilityTest {
     }
 
     @Test fun appLanguageSelectionPersistsAndRecreatesWithCorrectLabels() {
-        compose.setContent { MyApplicationTheme { MainContentScreen() } }
+        openApp()
         compose.onNodeWithTag("tab_settings").performClick()
         compose.onNodeWithTag("app_language_picker").performScrollTo().performClick()
         compose.onNodeWithTag("app_language_en").performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("App preferences").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("App preferences").assertExists()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Appearance").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("app_language_picker").assertTextContains("Language").assertTextContains("English")
         assertEquals("en", AppPreferencesStore(context).use { it.state.value.appLanguage })
         screenshot("daily-settings-english")
         compose.onNodeWithTag("app_language_picker").performScrollTo().performClick()
@@ -121,12 +138,14 @@ class UsabilityTest {
         compose.setContent { MyApplicationTheme {
             if (visible.value) MainContentScreen() else androidx.compose.material3.Text("Fixture UI locked")
         } }
+        waitForTag("connect_ssh_button")
         compose.onNodeWithTag("connect_ssh_button").performClick()
         compose.waitUntil(20_000) { compose.onAllNodesWithText("Percayai server").fetchSemanticsNodes().isNotEmpty() || terminalOutput().contains("DAILY_FIXTURE_READY") }
         if (compose.onAllNodesWithText("Percayai server").fetchSemanticsNodes().isNotEmpty()) compose.onNodeWithText("Percayai server").performClick()
         compose.waitUntil(20_000) { terminalOutput().contains("DAILY_FIXTURE_READY") }
         val manager = com.example.data.ssh.SshSessionHost.manager(context)
         val session = manager.activeSession.value
+        compose.onNodeWithTag("terminal_back").performClick()
         compose.onNodeWithTag("tab_files").performClick()
         compose.waitUntil(20_000) { compose.onAllNodesWithTag("file_item_uploads").fetchSemanticsNodes().isNotEmpty() }
         compose.runOnIdle { visible.value = false }
@@ -139,7 +158,7 @@ class UsabilityTest {
         }
         assertSame(manager, com.example.data.ssh.SshSessionHost.manager(context))
         compose.runOnIdle { visible.value = true }
-        compose.onNodeWithTag("tab_terminal").performClick()
+        waitForTag("terminal_session_picker")
         session.sendCommand("drop-transport")
         compose.waitUntil(15_000) { session.reconnectAttempt.value > 0 }
         compose.waitUntil(25_000) { session.connectionState.value is com.example.data.ssh.TerminalConnectionState.Connected }
@@ -162,7 +181,7 @@ class UsabilityTest {
         val config = ServerConfig("10.0.2.2", 8029, "fixture", "daily-test-password")
         val storage = EncryptedStorage(context)
         storage.saveConfig(config)
-        compose.setContent { MyApplicationTheme { MainContentScreen() } }
+        openApp()
         compose.onNodeWithTag("tab_files").performClick()
         compose.waitUntil(20_000) { compose.onAllNodesWithText("Percayai server").fetchSemanticsNodes().isNotEmpty() || compose.onAllNodesWithTag("file_item_readme.txt").fetchSemanticsNodes().isNotEmpty() }
         if (compose.onAllNodesWithText("Percayai server").fetchSemanticsNodes().isNotEmpty()) compose.onNodeWithText("Percayai server").performClick()
@@ -271,8 +290,9 @@ class UsabilityTest {
     }
 
     @Test fun preferencesApplyToTheTerminalAndSurviveReopening() {
-        compose.setContent { MyApplicationTheme { MainContentScreen() } }
+        openApp()
         compose.onNodeWithTag("tab_settings").performClick()
+        compose.onNodeWithTag("settings_terminal").performScrollTo().performClick()
         compose.onNodeWithTag("terminal_font_increase").performClick()
         compose.onNodeWithTag("terminal_font_value").assertTextEquals("13 sp")
         compose.onNodeWithText("Fira Code").performClick().assertIsSelected()
@@ -280,29 +300,32 @@ class UsabilityTest {
         compose.onNodeWithTag("terminal_font_value").performScrollTo()
         screenshot("settings-terminal")
         compose.onNodeWithTag("tab_terminal").performClick()
+        compose.onNodeWithTag("terminal_canvas").assertDoesNotExist()
+        compose.onNodeWithTag("local_session").performClick()
         compose.runOnIdle {
             val terminal = terminalView()
             assertTrue(terminal.contentDescription.contains("13 sp"))
             assertTrue(terminal.contentDescription.contains("Fira Code"))
             assertTrue(terminal.keepScreenOn)
         }
+        compose.onNodeWithTag("terminal_back").performClick()
         compose.onNodeWithTag("tab_files").performClick()
         compose.runOnIdle { assertFalse(terminalView().keepScreenOn) }
         AppPreferencesStore(context).use { assertEquals(13, it.state.value.terminalFontSize); assertEquals("fira", it.state.value.terminalFont); assertTrue(it.state.value.keepScreenOn) }
     }
 
     @Test fun terminalSelectionSearchCommandsAndSessionsWork() {
-        compose.setContent { MyApplicationTheme { MainContentScreen() } }
-        compose.onNodeWithTag("connect_ssh_button").performClick()
-        compose.waitUntil(15_000) { terminalOutput().contains("Mode simulasi") }
+        openApp()
+        compose.onNodeWithTag("local_session").performClick()
+        compose.waitUntil(15_000) { terminalOutput().contains("phone@android$") }
         compose.onNodeWithContentDescription("Susun perintah").performClick()
-        compose.onNodeWithTag("terminal_command_draft").performTextInput("echo comfort-check")
+        compose.onNodeWithTag("terminal_command_draft").performTextInput("test -t 0 && echo comfort-$((19*23))")
         compose.onNodeWithText("Sisipkan ke terminal").performClick()
         compose.runOnIdle { terminalView().onCreateInputConnection(EditorInfo()).performEditorAction(EditorInfo.IME_ACTION_NONE) }
-        compose.waitUntil(10_000) { terminalOutput().contains("comfort-check") }
+        compose.waitUntil(10_000) { terminalOutput().contains("comfort-437") }
         closeKeyboard()
         compose.onNodeWithContentDescription("Cari output").performClick()
-        compose.onNodeWithTag("terminal_search").performTextInput("comfort-check")
+        compose.onNodeWithTag("terminal_search").performTextInput("comfort-437")
         compose.waitUntil(10_000) { compose.onAllNodes(hasText("/", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         screenshot("terminal-search")
         compose.onNodeWithContentDescription("Tutup pencarian").performClick()
@@ -314,47 +337,66 @@ class UsabilityTest {
             terminal.scrollToLatest()
             terminal.invalidate()
         }
-        Espresso.onView(isAssignableFrom(TerminalView::class.java)).perform(GeneralClickAction(Tap.LONG, { view ->
-            val location = IntArray(2); view.getLocationOnScreen(location)
-            floatArrayOf(location[0] + 40f, location[1] + 20f)
-        }, Press.FINGER))
+        fun selectWord() {
+            Espresso.onView(isAssignableFrom(TerminalView::class.java)).perform(GeneralClickAction(Tap.LONG, { view ->
+                val location = IntArray(2); view.getLocationOnScreen(location)
+                val dp = view.resources.displayMetrics.density
+                floatArrayOf(location[0] + 20 * dp, location[1] + 12 * dp)
+            }, Press.FINGER))
+            compose.onNodeWithTag("copy_selection").assertIsDisplayed()
+        }
+        selectWord()
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.onNodeWithTag("copy_selection").assertDoesNotExist()
+        compose.onNodeWithTag("tab_terminal").assertDoesNotExist()
+        compose.onNodeWithTag("terminal_session_picker").assertIsSelected()
+        selectWord()
+        compose.onNodeWithTag("paste_selection").assertIsDisplayed()
+        compose.onNodeWithTag("all_selection").assertIsDisplayed()
+        compose.onNodeWithTag("terminal_canvas").performTouchInput { click(center) }
+        compose.onNodeWithTag("copy_selection").assertDoesNotExist()
+        selectWord()
         screenshot("terminal-selection")
-        clickSystemText("Salin")
+        compose.onNodeWithTag("copy_selection").performClick()
         compose.runOnIdle {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             assertEquals("select", clipboard.primaryClip!!.getItemAt(0).text.toString())
         }
         compose.onNodeWithTag("new_terminal_session").performClick()
-        compose.onNodeWithTag("new_sandbox_session").performClick()
+        compose.onNodeWithTag("new_local_session").performClick()
         compose.onNodeWithTag("terminal_session_picker").performClick()
-        compose.onNodeWithText("Sesi terminal (2/5)").assertIsDisplayed()
+        compose.onNodeWithText("Sesi terminal").assertIsDisplayed()
+        compose.onNodeWithText("2 / 5").assertIsDisplayed()
         screenshot("terminal-sessions")
         instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-        compose.onNodeWithTag("terminal_snippets").performClick()
+        compose.onNodeWithTag("terminal_keypad").performClick()
+        compose.onNodeWithTag("tool_snippets").performClick()
+        waitForTag("add_terminal_snippet")
         compose.onNodeWithTag("add_terminal_snippet").performClick()
         compose.onNodeWithText("Nama perintah").performTextInput("Cek lokal")
         compose.onNodeWithText("Isi perintah").performTextInput("echo saved-check")
         compose.onNodeWithText("Simpan").performClick()
         assertTrue(EncryptedStorage(context).loadCustomSnippets().any { it.name == "Cek lokal" && it.command == "echo saved-check" })
         closeKeyboard()
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         compose.onNodeWithTag("terminal_session_picker").performClick()
-        compose.onNodeWithContentDescription("Tutup bash 1").performClick()
+        compose.onNodeWithContentDescription("Tutup HP 1").performClick()
         compose.onNodeWithText("Tutup sesi", useUnmergedTree = true).performClick()
-        compose.onNodeWithTag("terminal_session_picker").assertTextContains("Simulasi 2", substring = true)
+        compose.onNodeWithTag("terminal_session_picker").assertTextContains("HP 2", substring = true)
         compose.onNodeWithContentDescription("Menu terminal").performClick()
         compose.onNodeWithTag("close_terminal_session").performClick()
         compose.onNodeWithText("Tutup sesi", useUnmergedTree = true).performClick()
         compose.onNodeWithText("Belum ada sesi terminal").assertIsDisplayed()
         screenshot("terminal-no-sessions")
         compose.onNodeWithTag("open_terminal_session").performClick()
-        compose.onNodeWithTag("new_sandbox_session").performClick()
-        compose.onNodeWithTag("terminal_session_picker").assertTextContains("Simulasi 1", substring = true)
+        compose.onNodeWithTag("new_local_session").performClick()
+        compose.onNodeWithTag("terminal_session_picker").assertTextContains("HP 1", substring = true)
     }
 
     @Test fun modelPickerChangesTheRequestAndRepliesRenderMarkdown() {
         FixtureServer().use { fixture ->
             EncryptedStorage(context).saveConfig(ServerConfig(hermesBaseUrl = fixture.url, hermesModel = "test/alpha"))
-            compose.setContent { MyApplicationTheme { MainContentScreen() } }
+            openApp()
             compose.onNodeWithTag("tab_hermes").performClick()
             compose.onNodeWithTag("hermes_chat_input").performTextInput("/model")
             closeKeyboard()
@@ -367,7 +409,9 @@ class UsabilityTest {
             compose.onNodeWithTag("model_option_test/beta").performClick()
             assertEquals("test/beta", EncryptedStorage(context).loadConfig().hermesModel)
             compose.onNodeWithTag("tab_settings").performClick()
-            compose.onNodeWithText("Koneksi & model").performClick()
+            compose.onNodeWithTag("settings_connection").performScrollTo().performClick()
+            compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("edit_profile_provider"))
+            compose.onNodeWithTag("edit_profile_provider").performScrollTo().performClick()
             compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("settings_hermes_model_input"))
             compose.onNodeWithTag("settings_hermes_model_input").assertTextContains("test/beta")
             compose.onNodeWithTag("tab_hermes").performClick()
@@ -391,16 +435,11 @@ class UsabilityTest {
             val request = JSONObject(fixture.requests.first { it.startsWith("POST") }.substringAfter("\r\n\r\n"))
             assertEquals("test/beta", request.getString("model"))
             assertTrue(request.getJSONArray("messages").getJSONObject(0).getString("content").contains("langkah kerja"))
-            compose.onNodeWithTag("run_on_server_button").performScrollTo().performClick()
-            compose.onNodeWithText("Jalankan", useUnmergedTree = true).performClick()
-            val storage = EncryptedStorage(context)
-            compose.waitUntil(10_000) { storage.getActiveOrLatestChatSession().messages.any { it.isServerOutput } }
-            val output = storage.getActiveOrLatestChatSession().messages.last { it.isServerOutput }
-            val outputScope = hasAnyAncestor(hasTestTag("chat_message_${output.id}"))
-            compose.onNode(hasTestTag("run_on_server_button") and outputScope).assertDoesNotExist()
-            compose.onNode(hasTestTag("open_in_terminal_button") and outputScope).assertDoesNotExist()
-            compose.onNode(hasContentDescription("Salin kode") and outputScope).performScrollTo().assertIsDisplayed()
-            screenshot("server-result")
+            compose.onNodeWithTag("run_on_server_button").assertDoesNotExist()
+            compose.onNodeWithTag("open_in_terminal_button").performScrollTo().performClick()
+            compose.onNodeWithText("Jalankan", useUnmergedTree = true).assertIsNotEnabled()
+            compose.onNodeWithText("Batal").performClick()
+            assertFalse(EncryptedStorage(context).getActiveOrLatestChatSession().messages.any { it.isServerOutput })
         }
     }
 
@@ -410,7 +449,7 @@ class UsabilityTest {
             ChatMessage(role = "user", content = "Halo"), ChatMessage(role = "assistant", content = "Siap.")
         ))
         storage.saveChatSession(original)
-        compose.setContent { MyApplicationTheme { MainContentScreen() } }
+        openApp()
         compose.onNodeWithTag("tab_hermes").performClick()
         compose.onNodeWithTag("new_chat_button").performClick()
         val freshId = checkNotNull(storage.getActiveChatSessionId())
@@ -421,6 +460,7 @@ class UsabilityTest {
         assertEquals(2, storage.loadChatSessions().size)
         compose.onNodeWithTag("chat_history_button").performClick()
         compose.onNodeWithTag("delete_chat_$freshId").performClick()
+        compose.onNodeWithTag("confirm_delete_chat").performClick()
         assertFalse(storage.getChatSessionIds().contains(freshId))
         assertNotNull(storage.loadChatSession(original.id))
         assertNotEquals(freshId, storage.getActiveChatSessionId())
@@ -430,7 +470,7 @@ class UsabilityTest {
         val html = ChatMessage(role = "assistant", content = "Siap. Berikut contoh HTML-nya.\n\n```html\n<!DOCTYPE html>\n<html lang=\"id\">\n  <body>Halo, dunia!</body>\n</html>\n```")
         val output = ChatMessage(role = "assistant", content = "⚡ **Hasil Eksekusi di Server:** (`df -h`)\n```bash\nPermission denied, please try again.\nDisconnected from server port 22\n```")
         EncryptedStorage(context).saveChatSession(HermesChatSession(title = "Contoh kode", messages = listOf(html, output)))
-        compose.setContent { MyApplicationTheme { MainContentScreen() } }
+        openApp()
         compose.onNodeWithTag("tab_hermes").performClick()
         compose.onAllNodesWithTag("run_on_server_button").assertCountEquals(0)
         compose.onAllNodesWithTag("open_in_terminal_button").assertCountEquals(0)
@@ -444,7 +484,7 @@ class UsabilityTest {
         FixtureServer().use { fixture ->
             fixture.modelsFail = true
             EncryptedStorage(context).saveConfig(ServerConfig(hermesBaseUrl = fixture.url, hermesModel = "test/alpha"))
-            compose.setContent { MyApplicationTheme { MainContentScreen() } }
+            openApp()
             compose.onNodeWithTag("tab_hermes").performClick()
             compose.onNodeWithTag("chat_model_button").performClick()
             compose.waitUntil(15_000) { compose.onAllNodesWithText("Daftar model gagal dimuat").fetchSemanticsNodes().isNotEmpty() }
@@ -467,9 +507,11 @@ class UsabilityTest {
         FixtureServer().use { fixture ->
             val storage = EncryptedStorage(context)
             storage.saveConfig(ServerConfig(hermesBaseUrl = fixture.url, hermesModel = "test/alpha"))
-            compose.setContent { MyApplicationTheme { MainContentScreen() } }
+            openApp()
             compose.onNodeWithTag("tab_settings").performClick()
-            compose.onNodeWithText("Koneksi & model").performClick()
+            compose.onNodeWithTag("settings_connection").performScrollTo().performClick()
+            compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("edit_profile_provider"))
+            compose.onNodeWithTag("edit_profile_provider").performScrollTo().performClick()
             fun choose(id: String) {
                 closeKeyboard()
                 compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("llm_provider_picker"))
@@ -504,8 +546,7 @@ class UsabilityTest {
             compose.onNodeWithTag("settings_test_ai").performScrollTo().assertIsDisplayed().performClick()
             compose.waitUntil(15_000) { fixture.requests.any { it.startsWith("POST") } }
             compose.waitUntil(15_000) { compose.onAllNodesWithText("Model test/beta berhasil menjawab", substring = true).fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("save_settings_button"))
-            compose.onNodeWithTag("save_settings_button").performClick()
+            compose.onNodeWithTag("settings_save_top").assertIsDisplayed().performClick()
             val saved = storage.loadConfig()
             assertEquals("test/beta", saved.hermesModel)
             assertEquals("google-fixture", saved.llmProviders["google"]?.apiKey)

@@ -8,6 +8,32 @@ import org.junit.Test
 class TerminalEngineTest {
     private fun TerminalEngine.feed(text: String) = append(text.toByteArray())
 
+    @Test fun colorResetIsPerSessionAndBackTabSendsTheShiftSequence() {
+        var input = ""
+        val first = TerminalEngine { input = it.decodeToString() }
+        val second = TerminalEngine {}
+        val theme = com.example.data.preferences.TerminalPalette.PAPER
+        first.applyPalette(theme)
+        first.feed("\u001b]111\u0007")
+        second.clear()
+        assertEquals(theme.background, first.emulator.mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND])
+        assertEquals(TerminalEngine.BACKGROUND, second.emulator.mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND])
+        first.key(android.view.KeyEvent.KEYCODE_TAB, com.termux.terminal.KeyHandler.KEYMOD_SHIFT)
+        assertEquals("\u001b[Z", input)
+    }
+
+    @Test fun recentCommandsIgnoreUnsubmittedLinesUnknownArgumentsAndEditorOutput() {
+        val engine = TerminalEngine {}
+        val saved = com.example.data.model.CustomSnippet.getDefaultSnippets()
+        fun recent() = com.example.ui.terminal.recentCommands(engine, saved, emptyList()).map { it.command }
+        engine.feed("demo@server:~$ ls\r\n$ docker ps\r\n$ ls\r\n$ echo private-input\r\nPassword: pwd\r\n$ uptime")
+        assertEquals(listOf("ls", "docker ps"), recent())
+        engine.feed("\r\n$ ")
+        assertEquals(listOf("uptime", "ls", "docker ps"), recent())
+        engine.feed("\u001b[?1049h$ pwd\r\n")
+        assertEquals(emptyList<String>(), recent())
+    }
+
     @Test fun columnsTabsAndCrLfStayAligned() {
         val engine = TerminalEngine {}
         engine.resize(80, 24)

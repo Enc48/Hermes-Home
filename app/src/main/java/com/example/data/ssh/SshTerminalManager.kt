@@ -115,7 +115,12 @@ class SshTerminalManager(
         _activeSession.value.disconnect()
     }
 
-    fun disconnectAll() { _sessions.value.forEach { it.disconnect() } }
+    fun disconnectAll() {
+        _sessions.value.forEach { tab ->
+            val state = tab.connectionState.value
+            if (state is TerminalConnectionState.Connected || state is TerminalConnectionState.Connecting) tab.disconnect()
+        }
+    }
 
     fun onHostConnectionRequested() { onConnectionRequested() }
 
@@ -124,8 +129,10 @@ class SshTerminalManager(
         if (_sessions.value.isEmpty()) _activeSession.value.destroy()
     }
 
-    fun startSandboxMode() {
-        ensureActiveSession().startSandboxMode()
+    internal var localFactory: (java.io.File, Int, Int) -> LocalPty = ::PhonePty
+
+    internal fun startLocal(home: java.io.File) {
+        ensureActiveSession().startLocal(home, localFactory)
     }
 
     fun sendCommand(command: String) {
@@ -165,9 +172,7 @@ class SshTerminalManager(
         }
 
         if (!config.isSshConfigured) {
-            // Provide simulated output if SSH credentials are not yet saved
-            val mock = simulateCommandOutput(trimmedCmd)
-            return@withContext Result.success(mock)
+            return@withContext Result.failure(IllegalStateException("Atur koneksi SSH terlebih dahulu."))
         }
 
         var execSession: Session? = null
@@ -234,54 +239,10 @@ class SshTerminalManager(
 
             Result.success(finalOutput)
         } catch (e: Exception) {
-            // If live connection fails (e.g., test environment), return informative error or sandbox fallback
             Result.failure(Exception("Gagal eksekusi SSH di ${config.sshHost}: ${e.localizedMessage}"))
         } finally {
             try { execChannel?.disconnect() } catch (_: Exception) {}
             try { execSession?.disconnect() } catch (_: Exception) {}
-        }
-    }
-
-    private fun simulateCommandOutput(cmd: String): String {
-        val trimmed = cmd.trim()
-        return when {
-            trimmed.contains("docker ps") -> """
-CONTAINER ID   IMAGE                 COMMAND                  STATUS         PORTS                    NAMES
-a4f91b0c12e8   tailscale/tailscale   "/usr/local/bin/con…"   Up 4 days      41641/udp                tailscale-daemon
-8e9102ab3c4d   beszel/agent          "/beszel-agent"          Up 12 days     0.0.0.0:45876->45876/tcp beszel-agent
-f1c2d3e4a5b6   ollama/ollama         "/bin/ollama serve"      Up 6 hours     0.0.0.0:11434->11434/tcp ollama-hermes
-33a18b9c0d1e   casaos/gateway        "/casaos-gateway"        Up 14 days     0.0.0.0:80->80/tcp       casaos-app
-            """.trimIndent()
-
-            trimmed.contains("uptime") -> " 14:32:01 up 14 days, 3:28, 2 users, load average: 0.18, 0.24, 0.29"
-
-            trimmed.contains("free") -> """
-               total        used        free      shared  buff/cache   available
-Mem:        31984216     6214820    18420112      312400     7349284    25456996
-Swap:        8388604           0     8388604
-            """.trimIndent()
-
-            trimmed.contains("df") -> """
-Filesystem      Size  Used Avail Use% Mounted on
-/dev/nvme0n1p2  938G  142G  749G  16% /
-/dev/sda1       3.7T  1.8T  1.8T  50% /mnt/storage
-            """.trimIndent()
-
-            trimmed.contains("tailscale status") -> """
-100.115.92.40   homeserver           admin@       linux   -
-100.98.12.14    hermes-mobile        fadjri@      android active; direct 192.168.1.100:41641, tx 42MB rx 180MB
-            """.trimIndent()
-
-            trimmed.contains("ls") -> """
-total 32
-drwxr-xr-x 5 admin admin 4096 Sep 17 08:00 .
-drwxr-xr-x 3 root  root  4096 Sep  1 12:00 ..
-drwxr-xr-x 4 admin admin 4096 Sep 10 14:22 docker-compose
--rw-r--r-- 1 admin admin  420 Sep 15 19:10 hermes.env
-drwxr-xr-x 2 admin admin 4096 Sep 16 22:00 logs
-            """.trimIndent()
-
-            else -> "Eksekusi berhasil pada $(hostname): $trimmed"
         }
     }
 }

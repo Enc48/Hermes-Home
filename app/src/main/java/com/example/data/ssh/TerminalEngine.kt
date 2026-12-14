@@ -1,5 +1,6 @@
 package com.example.data.ssh
 
+import com.example.data.preferences.TerminalPalette
 import com.termux.terminal.TerminalEmulator
 import com.termux.terminal.TerminalOutput
 import com.termux.terminal.TerminalSessionClient
@@ -8,6 +9,11 @@ import java.lang.reflect.Proxy
 
 /** All emulator access is guarded by this object; network writes only enqueue bytes. */
 class TerminalEngine(private val send: (ByteArray) -> Unit) {
+    companion object {
+        const val BACKGROUND = 0xFF101624.toInt()
+        const val FOREGROUND = 0xFFD5DEED.toInt()
+        const val ACCENT = 0xFF91BDFF.toInt()
+    }
     val lock: Any get() = this
     private val client = Proxy.newProxyInstance(
         TerminalSessionClient::class.java.classLoader,
@@ -23,21 +29,31 @@ class TerminalEngine(private val send: (ByteArray) -> Unit) {
         override fun onColorsChanged() {}
     }, 80, 24, 2000, client)
 
+    private var theme = TerminalPalette.HERMES
     init { palette() }
 
-    private fun palette() {
-        val colors = intArrayOf(0xff24283b.toInt(), 0xffd77b87.toInt(), 0xff62ae91.toInt(),
-            0xffd8b77a.toInt(), 0xff75a7d1.toInt(), 0xffb49ac9.toInt(), 0xff7fb5bc.toInt(), 0xffc6cbd7.toInt())
-        colors.forEachIndexed { i, color ->
-            emulator.mColors.mCurrentColors[i] = color
-            emulator.mColors.mCurrentColors[i + 8] = color
+    internal fun applyPalette(value: TerminalPalette) = synchronized(lock) {
+        if (theme != value) {
+            theme = value
+            palette()
         }
-        emulator.mColors.mCurrentColors[TextStyle.COLOR_INDEX_FOREGROUND] = 0xff62ae91.toInt()
-        emulator.mColors.mCurrentColors[TextStyle.COLOR_INDEX_BACKGROUND] = 0xff141729.toInt()
-        emulator.mColors.mCurrentColors[TextStyle.COLOR_INDEX_CURSOR] = 0xff62ae91.toInt()
-        com.termux.terminal.TerminalColors.COLOR_SCHEME.mDefaultColors[TextStyle.COLOR_INDEX_FOREGROUND] = 0xff62ae91.toInt()
-        com.termux.terminal.TerminalColors.COLOR_SCHEME.mDefaultColors[TextStyle.COLOR_INDEX_BACKGROUND] = 0xff141729.toInt()
-        com.termux.terminal.TerminalColors.COLOR_SCHEME.mDefaultColors[TextStyle.COLOR_INDEX_CURSOR] = 0xff62ae91.toInt()
+    }
+
+    private fun palette() {
+        val colors = if (theme.light) longArrayOf(
+            0xff222736, 0xff9f1d32, 0xff096437, 0xff795300, 0xff2456ad, 0xff753b99, 0xff006371, 0xff4b5666,
+            0xff606676, 0xffbc2343, 0xff05713c, 0xff805600, 0xff1f5ab5, 0xff824696, 0xff006e80, 0xff333b47
+        ) else longArrayOf(
+            0xff293349, 0xffff8591, 0xff81daa6, 0xffefc882, 0xff82b6ff, 0xffc0a2ff, 0xff80daef, 0xffd5deed,
+            0xff8996ad, 0xffffacb4, 0xff93efd4, 0xffffde9d, 0xffa6caff, 0xffd3beff, 0xffa4e9fa, 0xfff5f8ff
+        )
+        fun set(index: Int, value: Int) {
+            emulator.mColors.setDefault(index, value)
+        }
+        colors.forEachIndexed { index, value -> set(index, value.toInt()) }
+        set(TextStyle.COLOR_INDEX_FOREGROUND, theme.ink)
+        set(TextStyle.COLOR_INDEX_BACKGROUND, theme.background)
+        set(TextStyle.COLOR_INDEX_CURSOR, theme.cursor)
     }
 
     fun append(bytes: ByteArray) = synchronized(this) { emulator.append(bytes, bytes.size) }

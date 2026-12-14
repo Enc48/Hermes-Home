@@ -5,7 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Rect
+import android.graphics.PointF
 import android.text.InputType
 import android.view.*
 import android.view.inputmethod.BaseInputConnection
@@ -16,12 +16,16 @@ import android.widget.OverScroller
 import androidx.core.content.res.ResourcesCompat
 import com.example.R
 import com.example.data.preferences.AppPreferences
+import com.example.data.preferences.TerminalPalette
 import com.example.data.ssh.SshTerminalSession
+import com.example.data.ssh.TerminalEngine
 import com.termux.terminal.KeyHandler
 import com.termux.view.TerminalRenderer
 import kotlin.math.roundToInt
 import kotlin.math.floor
 import kotlin.math.ceil
+
+internal data class SelectionAnchor(val left: Int, val top: Int, val bottom: Int)
 
 class TerminalView(context: Context) : View(context) {
     var session: SshTerminalSession? = null
@@ -30,6 +34,7 @@ class TerminalView(context: Context) : View(context) {
             finishSelection()
             field?.let { viewports[it.id] = Viewport(topRow, pixelOffset) }
             field = value
+            value?.engine?.applyPalette(TerminalPalette.from(preferences.terminalPalette))
             val viewport = value?.let { viewports[it.id] }
             topRow = viewport?.row ?: 0
             pixelOffset = viewport?.offset ?: 0f
@@ -44,6 +49,7 @@ class TerminalView(context: Context) : View(context) {
     var onModifiersUsed: () -> Unit = {}
     var onViewportChanged: (Boolean) -> Unit = {}
     var onFontSizeChanged: (Int) -> Unit = {}
+    var onKeyboardRequested: () -> Unit = {}
     var onPasteRequested: (String) -> Unit = {}
     private val inputManager get() = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
     private var input: InputConnection? = null
@@ -63,22 +69,53 @@ class TerminalView(context: Context) : View(context) {
     }
     private var start: Cell? = null
     private var end: Cell? = null
-    private var draggingStart = false
-    private var selectionMode: ActionMode? = null
+    var onSelectionChanged: (Boolean) -> Unit = {}
+    internal var onSelectionAnchor: (SelectionAnchor?) -> Unit = {}
+    private val selectionPaint = Paint().apply { color = 0x663B82F6 }
+    val hasSelection get() = start != null && end != null
+    private val density = resources.displayMetrics.density
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private data class Drag(
+        var first: Boolean, val down: PointF, val offset: PointF,
+        val longPress: Boolean = false, var moved: Boolean = false
+    )
+    private var drag: Drag? = null
+    private var edgeDirection = 0
+    private val pointer = PointF()
+    private val edgeScroll = object : Runnable {
+        override fun run() {
+            val current = drag ?: return
+            if (edgeDirection == 0) return
+            val old = topRow
+            scrollToRow(topRow + edgeDirection)
+            if (topRow != old) {
+                extendSelection(current)
+                postDelayed(this, 70)
+            }
+        }
+    }
     private var searchMatch: TerminalMatch? = null
     private var drawnRevision = Long.MIN_VALUE
-    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF90CAF9.toInt() }
+    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = TerminalEngine.ACCENT }
     private val applyResize = Runnable {
-        session?.resize(((width - 2 * inset) / renderer.fontWidth).toInt().coerceAtLeast(20),
+        if (width > 0 && height > 0) session?.resize(((width - 2 * inset) / renderer.fontWidth).toInt().coerceAtLeast(20),
             ((height - 2 * inset) / renderer.fontLineSpacing).toInt().coerceAtLeast(4))
     }
 
-    private fun makeRenderer() = TerminalRenderer((fontSize * resources.displayMetrics.scaledDensity).roundToInt(),
+    private fun makeRenderer() = TerminalRenderer((fontSize.roundToInt() * resources.displayMetrics.scaledDensity).roundToInt(),
         ResourcesCompat.getFont(context, if (preferences.terminalFont == "fira") R.font.fira_code else R.font.jetbrains_mono)!!)
 
     fun applyPreferences(value: AppPreferences, active: Boolean) {
         if (preferences == value && preferencesActive == active) return
+        if (preferences.terminalPalette != value.terminalPalette) {
+            val theme = TerminalPalette.from(value.terminalPalette)
+            session?.engine?.applyPalette(theme)
+            handlePaint.color = theme.cursor
+            setBackgroundColor(theme.background)
+            invalidate()
+        }
         preferencesActive = active
+        if (!active) cancelSelection()
         keepScreenOn = active && value.keepScreenOn
         contentDescription = "Terminal SSH, ${if (value.terminalFont == "fira") "Fira Code" else "JetBrains Mono"}, ${value.terminalFontSize} sp. Ketuk untuk mengetik, geser untuk riwayat, tahan untuk memilih teks, cubit untuk ukuran huruf."
         if (preferences.terminalFontSize != value.terminalFontSize || preferences.terminalFont != value.terminalFont) {
@@ -95,7 +132,9 @@ class TerminalView(context: Context) : View(context) {
     private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScaleBegin(detector: ScaleGestureDetector): Boolean { finishSelection(); scroller.forceFinished(true); pixelOffset = 0f; return true }
         override fun onScale(detector: ScaleGestureDetector): Boolean {
+            val previous = fontSize.roundToInt()
             fontSize = (fontSize * detector.scaleFactor).coerceIn(10f, 24f)
+            if (fontSize.roundToInt() == previous) return true
             renderer = makeRenderer()
             resizeTerminal()
             invalidate()
@@ -106,7 +145,7 @@ class TerminalView(context: Context) : View(context) {
 
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean { scroller.forceFinished(true); return true }
-        override fun onSingleTapUp(e: MotionEvent): Boolean { performClick(); showKeyboard(); return true }
+        override fun onSingleTapUp(e: MotionEvent): Boolean { performClick(); onKeyboardRequested(); showKeyboard(); return true }
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
             if (scaleDetector.isInProgress) return true
             scrollToPixel(topRow * renderer.fontLineSpacing + pixelOffset + distanceY)
@@ -126,52 +165,99 @@ class TerminalView(context: Context) : View(context) {
                 fun nonBlank(column: Int) = screen.getSelectedText(column, cell.row, column, cell.row).isNotBlank()
                 var left = cell.column
                 var right = cell.column
-                while (left > 0 && nonBlank(left - 1)) left--
-                while (right < engine.emulator.mColumns - 1 && nonBlank(right + 1)) right++
+                if (nonBlank(cell.column)) {
+                    while (left > 0 && nonBlank(left - 1)) left--
+                    while (right < engine.emulator.mColumns - 1 && nonBlank(right + 1)) right++
+                }
                 start = Cell(cell.row, left); end = Cell(cell.row, right)
             }
             searchMatch = null
-            selectionMode = startActionMode(selectionCallback, ActionMode.TYPE_FLOATING)
+            onSelectionChanged(true)
+            // The finger that long-pressed can extend the word without lifting first.
+            drag = Drag(false, PointF(e.x, e.y), PointF(), longPress = true)
+            parent?.requestDisallowInterceptTouchEvent(true)
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             invalidate()
         }
     })
 
-    private val selectionCallback = object : ActionMode.Callback2() {
-        override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
-            menu.add(0, android.R.id.copy, 0, "Salin").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
-            menu.add(0, android.R.id.paste, 1, "Tempel")
-            menu.add(0, android.R.id.selectAll, 2, "Pilih semua")
-            return true
+    fun selectAll() {
+        val engine = session?.engine ?: return
+        synchronized(engine.lock) {
+            start = Cell(-engine.emulator.screen.activeTranscriptRows, 0)
+            end = Cell(engine.emulator.mRows - 1, engine.emulator.mColumns - 1)
         }
-        override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = false
-        override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
-            when (item.itemId) {
-                android.R.id.copy -> { copySelection(); mode.finish() }
-                android.R.id.paste -> { requestPaste(); mode.finish() }
-                android.R.id.selectAll -> {
-                    session?.engine?.let { synchronized(it.lock) {
-                        start = Cell(-it.emulator.screen.activeTranscriptRows, 0)
-                        end = Cell(it.emulator.mRows - 1, it.emulator.mColumns - 1)
-                    } }
-                    mode.invalidateContentRect(); invalidate()
-                }
-                else -> return false
-            }
-            return true
+        searchMatch = null
+        onSelectionChanged(true)
+        positionSelectionMenu()
+        invalidate()
+    }
+
+    private fun positionSelectionMenu() {
+        val a = start ?: return
+        val b = end ?: return
+        val first = center(minOf(a, b))
+        val last = center(maxOf(a, b))
+        val half = renderer.fontLineSpacing / 2f
+        val left = if (a.row == b.row) first.x - renderer.fontWidth / 2 else inset
+        onSelectionAnchor(SelectionAnchor(left.roundToInt(), (first.y - half).roundToInt(), (last.y + half).roundToInt()))
+    }
+
+    private fun stopDragging() {
+        removeCallbacks(edgeScroll)
+        edgeDirection = 0
+        drag = null
+        parent?.requestDisallowInterceptTouchEvent(false)
+    }
+
+    fun cancelSelection() {
+        if (!hasSelection) return
+        stopDragging()
+        start = null
+        end = null
+        onSelectionAnchor(null)
+        onSelectionChanged(false)
+        invalidate()
+    }
+
+    private fun center(cell: Cell) = PointF(inset + (cell.column + .5f) * renderer.fontWidth,
+        inset + (cell.row - topRow + .5f) * renderer.fontLineSpacing - pixelOffset)
+
+    private fun handle(cell: Cell, first: Boolean): PointF {
+        val point = center(cell)
+        val direction = if (first) -1 else 1
+        val x = point.x + direction * (renderer.fontWidth / 2 + 5 * density)
+        val y = point.y + direction * (renderer.fontLineSpacing / 2 + 6 * density)
+        // Keep handles reachable at the edges, but never pin offscreen scrollback to the viewport.
+        val radius = 8 * density
+        return PointF(x.coerceIn(radius, maxOf(radius, width - radius)),
+            if (point.y in 0f..height.toFloat()) y.coerceIn(radius, maxOf(radius, height - radius)) else y)
+    }
+
+    private fun grabHandle(x: Float, y: Float): Drag? {
+        val a = start ?: return null
+        val b = end ?: return null
+        fun distance(cell: Cell, first: Boolean): Float {
+            val point = handle(cell, first)
+            if (point.y !in 0f..height.toFloat()) return Float.MAX_VALUE
+            return PointF.length(point.x - x, point.y - y)
         }
-        override fun onDestroyActionMode(mode: ActionMode) { selectionMode = null; start = null; end = null; invalidate() }
-        override fun onGetContentRect(mode: ActionMode, view: View, outRect: Rect) {
-            val cell = end ?: start ?: return
-            val x = (inset + cell.column * renderer.fontWidth).toInt().coerceIn(0, width)
-            val y = (inset + (cell.row - topRow + 1) * renderer.fontLineSpacing - pixelOffset).toInt().coerceIn(0, height)
-            outRect.set(x, (y - renderer.fontLineSpacing).coerceAtLeast(0), (x + renderer.fontWidth.toInt()).coerceAtMost(width), y)
-        }
+        val left = distance(a, a <= b)
+        val right = distance(b, a > b)
+        if (minOf(left, right) > 24 * density) return null
+        val cell = center(if (left < right) a else b)
+        return Drag(left < right, PointF(x, y), PointF(cell.x - x, cell.y - y))
+    }
+
+    private fun extendSelection(current: Drag) {
+        val cell = cellAt(pointer.x + current.offset.x, pointer.y + current.offset.y)
+        if (current.first) start = cell else end = cell
+        postInvalidateOnAnimation()
     }
 
     init {
         isFocusable = true; isFocusableInTouchMode = true
-        setBackgroundColor(0xFF141729.toInt())
+        setBackgroundColor(TerminalEngine.BACKGROUND)
         contentDescription = "Terminal SSH. Ketuk untuk mengetik, geser untuk riwayat, tahan untuk memilih teks, cubit untuk ukuran huruf."
     }
 
@@ -183,7 +269,7 @@ class TerminalView(context: Context) : View(context) {
         }
     }
 
-    private fun finishSelection() { selectionMode?.finish(); start = null; end = null; searchMatch = null }
+    private fun finishSelection() { cancelSelection(); searchMatch = null }
     fun copySelection() {
         val engine = session?.engine ?: return
         val a = start ?: return
@@ -191,6 +277,7 @@ class TerminalView(context: Context) : View(context) {
         val first = minOf(a, b); val last = maxOf(a, b)
         val text = synchronized(engine.lock) { engine.emulator.screen.getSelectedText(first.column, first.row, last.column, last.row) }
         (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Terminal", text))
+        cancelSelection()
     }
     fun requestPaste() {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -238,17 +325,38 @@ class TerminalView(context: Context) : View(context) {
     override fun onTouchEvent(event: MotionEvent): Boolean {
         scaleDetector.onTouchEvent(event)
         if (event.pointerCount > 1 || scaleDetector.isInProgress) return true
-        if (selectionMode != null) {
+        if (hasSelection) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    val cell = cellAt(event.x, event.y)
-                    fun distance(point: Cell?) = point?.let { kotlin.math.abs(it.row - cell.row) * 1000 + kotlin.math.abs(it.column - cell.column) } ?: Int.MAX_VALUE
-                    draggingStart = distance(start) < distance(end)
+                    drag = grabHandle(event.x, event.y)
+                    if (drag != null) parent?.requestDisallowInterceptTouchEvent(true)
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (event.y < inset) scrollToRow(topRow - 1) else if (event.y > height - inset) scrollToRow(topRow + 1)
-                    if (draggingStart) start = cellAt(event.x, event.y) else end = cellAt(event.x, event.y)
-                    selectionMode?.invalidateContentRect(); invalidate()
+                    val current = drag ?: return true
+                    if (!current.moved && PointF.length(event.x - current.down.x, event.y - current.down.y) < slop) return true
+                    if (current.longPress && !current.moved) {
+                        current.first = cellAt(event.x, event.y) < cellAt(current.down.x, current.down.y)
+                    }
+                    if (!current.moved) onSelectionAnchor(null)
+                    current.moved = true
+                    pointer.set(event.x, event.y)
+                    extendSelection(current)
+                    val direction = when {
+                        event.y < 20 * density -> -1
+                        event.y > height - 20 * density -> 1
+                        else -> 0
+                    }
+                    if (direction != edgeDirection) {
+                        edgeDirection = direction
+                        removeCallbacks(edgeScroll)
+                        if (direction != 0) postDelayed(edgeScroll, 100)
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    // Complete the original long press so the detector can accept the next tap.
+                    if (drag?.longPress == true) gestures.onTouchEvent(event)
+                    if (drag == null && event.actionMasked == MotionEvent.ACTION_UP) cancelSelection()
+                    else { stopDragging(); positionSelectionMenu() }
                 }
             }
             return true
@@ -266,7 +374,7 @@ class TerminalView(context: Context) : View(context) {
         canvas.save()
         synchronized(engine.lock) {
             val scrolled = engine.emulator.scrollCounter
-            if (topRow < 0) topRow -= scrolled
+            if (topRow < 0 || hasSelection) topRow -= scrolled
             start = start?.let { it.copy(row = it.row - scrolled) }
             end = end?.let { it.copy(row = it.row - scrolled) }
             if (scrolled > 0) searchMatch = null
@@ -280,12 +388,31 @@ class TerminalView(context: Context) : View(context) {
             val first = if (a != null && b != null) minOf(a, b) else null
             val last = if (a != null && b != null) maxOf(a, b) else null
             val match = searchMatch
-            renderer.render(engine.emulator, canvas, topRow, first?.row ?: match?.row ?: -1,
-                last?.row ?: match?.row ?: -1, first?.column ?: match?.startColumn ?: -1, last?.column ?: match?.endColumn ?: -1,
+            renderer.render(engine.emulator, canvas, topRow, match?.row ?: -1,
+                match?.row ?: -1, match?.startColumn ?: -1, match?.endColumn ?: -1,
                 ceil((height - 2 * inset + pixelOffset) / renderer.fontLineSpacing).toInt().coerceAtLeast(1))
-            listOfNotNull(first, last).forEach { cell ->
-                val y = (cell.row - topRow + 1) * renderer.fontLineSpacing.toFloat()
-                if (y in 0f..height.toFloat()) canvas.drawCircle((cell.column + 0.5f) * renderer.fontWidth, y, 5 * resources.displayMetrics.density, handlePaint)
+            if (first != null && last != null) {
+                val line = renderer.fontLineSpacing.toFloat()
+                val cellWidth = renderer.fontWidth
+                val visibleEnd = topRow + (height / line).toInt() + 1
+                for (row in maxOf(topRow, first.row)..minOf(visibleEnd, last.row)) {
+                    val left = if (row == first.row) first.column * cellWidth else 0f
+                    val right = if (row == last.row) (last.column + 1) * cellWidth else engine.emulator.mColumns * cellWidth
+                    val y = (row - topRow) * line
+                    canvas.drawRect(left, y, right, y + line, selectionPaint)
+                }
+                canvas.translate(-inset, pixelOffset - inset)
+                fun drawHandle(cell: Cell, leading: Boolean) {
+                    val anchor = center(cell)
+                    if (anchor.y !in 0f..height.toFloat()) return
+                    val grip = handle(cell, leading)
+                    val x = anchor.x + (if (leading) -.5f else .5f) * renderer.fontWidth
+                    handlePaint.strokeWidth = 2 * density
+                    canvas.drawLine(x, anchor.y - renderer.fontLineSpacing / 2, x, anchor.y + renderer.fontLineSpacing / 2, handlePaint)
+                    canvas.drawCircle(grip.x, grip.y, 7 * density, handlePaint)
+                }
+                drawHandle(first, true)
+                drawHandle(last, false)
             }
         }
         canvas.restore()
@@ -344,11 +471,19 @@ class TerminalView(context: Context) : View(context) {
             override fun sendKeyEvent(event: KeyEvent): Boolean = dispatchKeyEvent(event)
         }.also { input = it }
     }
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK) {
-            if (selectionMode != null) { finishSelection(); return true }
-            return super.onKeyDown(keyCode, event)
+    override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_BACK && hasSelection) {
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) cancelSelection()
+            return true
         }
+        return super.onKeyPreIme(keyCode, event)
+    }
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (hasSelection && (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE)) {
+            cancelSelection()
+            return true
+        }
+        if (keyCode == KeyEvent.KEYCODE_BACK) return super.onKeyDown(keyCode, event)
         if (event.isCtrlPressed && event.isShiftPressed && keyCode == KeyEvent.KEYCODE_C) { copySelection(); return true }
         if (event.isCtrlPressed && event.isShiftPressed && keyCode == KeyEvent.KEYCODE_V) { requestPaste(); return true }
         var modifiers = 0

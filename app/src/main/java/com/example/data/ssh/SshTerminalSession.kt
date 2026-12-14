@@ -30,6 +30,26 @@ class SshTerminalSession(
     var lastConfig: ServerConfig? = null
         private set
 
+    internal suspend fun containers(): List<DockerContainer> {
+        val current = checkNotNull(session)
+        val snapshot = readContainers(current)
+        check(current === session && current.isConnected)
+        return snapshot
+    }
+
+    internal suspend fun metrics(): ServerMetrics {
+        val current = checkNotNull(session) // Local and disconnected sessions have no SSH transport.
+        val snapshot = readServerMetrics(current)
+        check(current === session && current.isConnected)
+        return snapshot
+    }
+
+    private val recentIds = MutableStateFlow(emptyList<String>())
+    internal val recentSnippetIds = recentIds.asStateFlow()
+    internal fun rememberSnippet(id: String) {
+        recentIds.value = (listOf(id) + recentIds.value.filterNot { it == id }).take(8)
+    }
+
     fun setTitle(newTitle: String) {
         _title.value = newTitle
     }
@@ -42,7 +62,7 @@ class SshTerminalSession(
     private val _connectionState = MutableStateFlow<TerminalConnectionState>(TerminalConnectionState.Disconnected)
     val connectionState: StateFlow<TerminalConnectionState> = _connectionState.asStateFlow()
 
-    val engine = TerminalEngine(::sendRawBytes)
+    val engine by lazy { TerminalEngine(::sendRawBytes) }
     private val _revision = MutableStateFlow(0L)
     val revision = _revision.asStateFlow()
     private var resizeJob: Job? = null
@@ -60,23 +80,37 @@ class SshTerminalSession(
         for (input in pendingInput) {
             if (input.generation != generation.get()) continue
             try {
-                outputStream?.let { out -> out.write(input.bytes); out.flush() }
+                val device = localPty
+                val remote = outputStream
+                if (input.generation != generation.get()) continue
+                if (device != null) device.write(input.bytes)
+                else remote?.let { out -> out.write(input.bytes); out.flush() }
             } catch (e: Exception) {
-                if (input.generation == generation.get()) {
-                     _connectionState.value = TerminalConnectionState.Error("Gagal mengirim input: ${e.message}")
-                     disconnectInternal()
-                     lastConfig?.let { if (SshConnectionPolicy.canRetry(e)) scheduleReconnect(it, 1) }
+                synchronized(this@SshTerminalSession) {
+                    if (input.generation != generation.get()) return@synchronized
+                    _connectionState.value = TerminalConnectionState.Error("Gagal mengirim input: ${e.message}")
+                    disconnectInternal()
+                    lastConfig?.let { if (SshConnectionPolicy.canRetry(e)) scheduleReconnect(it, 1) }
                 }
             }
         }
     }
-    private val pendingOutput = Channel<ByteArray>(64)
+    // Preserve the final bytes on EOF, but discard an old shell's queued output after reopening.
+    private data class Output(val bytes: ByteArray, val localRun: Long)
+    @Volatile private var localRun = 0L
+    private val pendingOutput = Channel<Output>(64)
+    private fun render(output: Output) = synchronized(engine.lock) {
+        if (output.localRun == localRun) engine.append(output.bytes)
+    }
     private val outputJob by lazy { coroutineScope.launch(Dispatchers.Default) {
         for (first in pendingOutput) {
             delay(8)
-            engine.append(first)
+            render(first)
             // Bound each batch so a continuous producer cannot starve drawing or resizing.
-            repeat(63) { pendingOutput.tryReceive().getOrNull()?.let(engine::append) }
+            for (index in 1..63) {
+                val next = pendingOutput.tryReceive().getOrNull() ?: break
+                render(next)
+            }
             _isInteractiveMode.value = synchronized(engine.lock) { engine.emulator.isAlternateBufferActive }
             _revision.value++
         }
@@ -93,6 +127,7 @@ class SshTerminalSession(
             this@SshTerminalSession.rows = lines
             engine.resize(cols, lines)
             _revision.value++
+            localPty?.resize(cols, lines)
             try { channel?.setPtySize(cols, lines, 0, 0) } catch (_: Exception) { }
         }
     }
@@ -100,15 +135,17 @@ class SshTerminalSession(
     private val _isInteractiveMode = MutableStateFlow(false)
     val isInteractiveMode: StateFlow<Boolean> = _isInteractiveMode.asStateFlow()
 
-    private var isSandboxMode = false
-    private var isSandboxNano = false
-    private val sandboxInput = StringBuilder()
+    @Volatile internal var isLocal = false
+        private set
+    @Volatile private var localPty: LocalPty? = null
+    internal val isNewSession get() = lastConfig == null && !isLocal
 
     init {
         outputJob.start()
     }
 
     fun connect(config: ServerConfig) {
+        if (isLocal) return // A phone tab never changes into an SSH destination.
         if (_connectionState.value is TerminalConnectionState.Connected ||
             (_connectionState.value is TerminalConnectionState.Connecting && _reconnectAttempt.value == 0)) return
         reconnectJob?.cancel()
@@ -125,19 +162,18 @@ class SshTerminalSession(
             return
         }
 
+        if (lastConfig != config) recentIds.value = emptyList()
         lastConfig = config
         _reconnectAttempt.value = attempt
         _connectionState.value = TerminalConnectionState.Connecting
         onConnectionRequested()
-        appendOutput("\u001B[33mConnecting to ${config.sshUser}@${config.sshHost}:${config.sshPort} via Tailscale...\u001B[0m\n")
+        appendOutput("\u001B[33mConnecting to ${config.sshUser}@${config.sshHost}:${config.sshPort}...\u001B[0m\n")
 
         disconnectInternal()
         val token = generation.get()
         connectJob = coroutineScope.launch(Dispatchers.IO) {
             var newSession: Session? = null
             try {
-                isSandboxMode = false
-
                 val jsch = JSch()
                 val trust = com.example.data.security.SshTrust.configure(jsch)
                 newSession = jsch.getSession(config.sshUser, config.sshHost, config.sshPort)
@@ -178,7 +214,7 @@ class SshTerminalSession(
                         while (isActive && generation.get() == token) {
                             val count = newInput.read(bytes)
                             if (count < 0) break
-                            pendingOutput.send(bytes.copyOf(count))
+                            pendingOutput.send(Output(bytes.copyOf(count), 0L))
                         }
                     } catch (_: Exception) { }
                 }
@@ -201,7 +237,7 @@ class SshTerminalSession(
                     val errMsg = e.localizedMessage ?: "Unknown SSH connection error"
                     _connectionState.value = TerminalConnectionState.Error(errMsg)
                     appendOutput("\u001B[31m[CONNECTION FAILED] $errMsg\u001B[0m\n")
-                    appendOutput("\u001B[90mTip: Pastikan Tailscale VPN aktif di HP dan host dapat dijangkau.\u001B[0m\n")
+                    appendOutput("\u001B[90mPeriksa jaringan dan alamat host.\u001B[0m\n")
                 }
                 disconnectInternal()
                 if (SshConnectionPolicy.canRetry(e)) scheduleReconnect(config, attempt + 1)
@@ -209,95 +245,75 @@ class SshTerminalSession(
         }
     }
 
-    fun startSandboxMode() {
+    @Synchronized internal fun startLocal(home: java.io.File, factory: (java.io.File, Int, Int) -> LocalPty) {
+        if (lastConfig != null || _connectionState.value is TerminalConnectionState.Connected ||
+            _connectionState.value is TerminalConnectionState.Connecting) return
+        disconnectInternal()
+        val token = generation.get()
         keepConnected = false
         reconnectJob?.cancel()
-        disconnectInternal()
-        lastConfig = null
-        isSandboxMode = true
-        isSandboxNano = false
-        _connectionState.value = TerminalConnectionState.Connected("homeserver.tailscale", "admin")
-        sandboxInput.clear()
-        engine.clear()
-        _isInteractiveMode.value = false
-        appendOutput("\u001B[36m┌──────────────────────────────────────────────────────────┐\u001B[0m\n")
-        appendOutput("\u001B[36m│       TailHarness Tailscale SSH Sandbox [Active]         │\u001B[0m\n")
-        appendOutput("\u001B[36m│       Mode simulasi interaktif tanpa koneksi server.      │\u001B[0m\n")
-        appendOutput("\u001B[36m└──────────────────────────────────────────────────────────┘\u001B[0m\n\n")
-        appendOutput("\u001B[32madmin@homeserver:~$\u001B[0m ")
+        isLocal = true
+        localRun = token
+        recentIds.value = emptyList()
+        _connectionState.value = TerminalConnectionState.Connecting
+        onConnectionRequested()
+        clearBuffer()
+        appendOutput("\u001b[94mHermes Home\u001b[0m  /  Android sh\n\n")
+        readJob = coroutineScope.launch(Dispatchers.IO) {
+            var failure: Throwable? = null
+            try {
+                factory(home, columns, rows).use { device ->
+                    synchronized(this@SshTerminalSession) {
+                        if (generation.get() != token) return@launch
+                        localPty = device
+                        device.resize(columns, rows)
+                        _connectionState.value = TerminalConnectionState.Connected("android", "phone")
+                    }
+                    val buffer = ByteArray(8192)
+                    while (isActive && generation.get() == token) {
+                        val count = device.read(buffer)
+                        if (count < 0) break
+                        if (count > 0 && generation.get() == token) pendingOutput.send(Output(buffer.copyOf(count), token))
+                    }
+                }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                failure = error
+            } catch (error: LinkageError) {
+                failure = error
+            } finally {
+                synchronized(this@SshTerminalSession) {
+                    if (generation.compareAndSet(token, token + 1)) {
+                        localPty = null
+                        readJob = null
+                        if (failure == null) {
+                            _connectionState.value = TerminalConnectionState.Disconnected
+                            appendOutput("\n[Android shell closed]\n")
+                        } else {
+                            val message = "Terminal HP: ${failure.message ?: "PTY unavailable"}"
+                            _connectionState.value = TerminalConnectionState.Error(message)
+                            appendOutput("\n$message\n")
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fun sendCommand(command: String) {
-        // Auto-update tab title based on primary command
-        val firstWord = command.trim().split(" ").firstOrNull() ?: ""
-        if (firstWord.isNotBlank() && firstWord.length in 2..12) {
-            _title.value = firstWord
+        if (!isLocal) {
+            val firstWord = command.trim().substringBefore(' ')
+            if (firstWord.length in 2..12) _title.value = firstWord
         }
-
-        if (isSandboxMode) {
-            handleSandboxCommand(command)
-            return
-        }
-
-        val out = outputStream
-        if (out != null && channel?.isConnected == true) {
-            pendingInput.trySend(Input(generation.get(), (command + "\r").toByteArray(Charsets.UTF_8)))
-        } else {
-            appendOutput("\n\u001B[31m[ERROR] Not connected. Connect SSH first.\u001B[0m\n")
-        }
+        if (localPty != null || channel?.isConnected == true) sendRawBytes((command + "\r").toByteArray())
+        else appendOutput("\n[Terminal disconnected]\n")
     }
 
     fun sendRawBytes(bytes: ByteArray) {
-        if (isSandboxMode) {
-            if (isSandboxNano) {
-                if (bytes.contentEquals(byteArrayOf(0x0F))) {
-                    // Ctrl+O in simulated nano (Write Out)
-                    appendOutput("\n[ File /root/.ssh/authorized_keys saved! (1 line written) ]\n")
-                } else if (bytes.contentEquals(byteArrayOf(0x18))) {
-                    // Ctrl+X in simulated nano (Exit)
-                    isSandboxNano = false
-                    _isInteractiveMode.value = false
-                    appendOutput("\n\u001B[32madmin@homeserver:~$\u001B[0m ")
-                } else if (bytes.contentEquals(byteArrayOf(0x0D))) {
-                    // Enter in simulated nano
-                    appendOutput("\n")
-                } else if (bytes.contentEquals(byteArrayOf(0x7f))) {
-                    if (sandboxInput.isNotEmpty()) {
-                        sandboxInput.deleteCharAt(sandboxInput.lastIndex)
-                        appendOutput("\b \b")
-                    }
-                } else if (bytes.none { it == 0x1b.toByte() }) {
-                    val text = bytes.toString(Charsets.UTF_8)
-                    sandboxInput.append(text)
-                    appendOutput(text)
-                }
-                return
-            }
-
-            // Handle basic shortcuts in sandbox
-            if (bytes.contentEquals(byteArrayOf(0x03))) {
-                sandboxInput.clear()
-                appendOutput("^C\n\u001B[32madmin@homeserver:~$\u001B[0m ")
-            } else if (bytes.contentEquals(byteArrayOf(0x0D))) {
-                val cmd = sandboxInput.toString()
-                sandboxInput.clear()
-                handleSandboxCommand(cmd, echo = false)
-            } else if (bytes.contentEquals(byteArrayOf(0x7f))) {
-                if (sandboxInput.isNotEmpty()) {
-                    sandboxInput.deleteCharAt(sandboxInput.lastIndex)
-                    appendOutput("\b \b")
-                }
-            } else if (bytes.none { it == 0x1b.toByte() }) {
-                val text = bytes.toString(Charsets.UTF_8)
-                sandboxInput.append(text)
-                appendOutput(text)
-            }
-            return
-        }
-
-        val out = outputStream
-        if (out != null && channel?.isConnected == true) {
-            pendingInput.trySend(Input(generation.get(), bytes))
+        val token = generation.get()
+        if (localPty != null || (outputStream != null && channel?.isConnected == true)) {
+            pendingInput.trySend(Input(token, bytes))
         }
     }
 
@@ -328,83 +344,7 @@ class SshTerminalSession(
     }
 
     private fun appendOutput(newText: String) {
-        pendingOutput.trySend(newText.replace("\n", "\r\n").toByteArray(Charsets.UTF_8))
-    }
-
-    private fun handleSandboxCommand(cmd: String, echo: Boolean = true) {
-        val trimmed = cmd.trim()
-
-        if (isSandboxNano) {
-            appendOutput("$cmd\n")
-            return
-        }
-
-        appendOutput(if (echo) "$cmd\n" else "\n")
-
-        if (trimmed.startsWith("nano")) {
-            isSandboxNano = true
-            _isInteractiveMode.value = true
-            val filename = trimmed.removePrefix("nano").trim().ifBlank { "/root/.ssh/authorized_keys" }
-            appendOutput(
-                "\u001B[?1049h\u001B[2J\u001B[1;1H\u001B[7m  GNU nano 8.4                 $filename                 \u001B[0m\n" +
-                "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleTailscaleKey root@homeserver\n\n\n\n\n\n" +
-                "\u001B[23;1H\u001B[7m^G\u001B[0m Get Help  \u001B[7m^O\u001B[0m WriteOut  \u001B[7m^W\u001B[0m Where Is  \u001B[7m^K\u001B[0m Cut       \u001B[7m^T\u001B[0m Execute   \u001B[7m^C\u001B[0m Location\n" +
-                "\u001B[24;1H\u001B[7m^X\u001B[0m Exit      \u001B[7m^R\u001B[0m Read File \u001B[7m^\\\u001B[0m Replace   \u001B[7m^U\u001B[0m Paste     \u001B[7m^J\u001B[0m Justify   \u001B[7m^/\u001B[0m Go To Line\n"
-            )
-            return
-        }
-        val response = when {
-            trimmed == "uname -a" ->
-                "Linux homeserver-node 6.8.0-45-generic #45-Ubuntu SMP PREEMPT_DYNAMIC x86_64 GNU/Linux\n"
-            trimmed == "docker ps" ->
-                "CONTAINER ID   IMAGE                 COMMAND                  CREATED        STATUS        PORTS\n" +
-                "9f2b8104c81a   tailscale/tailscale   \"/usr/local/bin/cont…\"   3 days ago     Up 3 days     \n" +
-                "a18bc09e1201   nginx:alpine          \"/docker-entrypoint.…\"   5 days ago     Up 5 days     0.0.0.0:80->80/tcp\n" +
-                "378a9c801df4   ollama/ollama         \"ollama serve\"           10 days ago    Up 10 days    0.0.0.0:11434->11434/tcp\n"
-            trimmed == "df -h" ->
-                "Filesystem      Size  Used Avail Use% Mounted on\n" +
-                "/dev/nvme0n1p2  915G  142G  727G  17% /\n" +
-                "tmpfs            16G  1.2M   16G   1% /run\n" +
-                "/dev/sda1       3.6T  2.1T  1.4T  61% /mnt/storage\n"
-            trimmed == "ls -la" || trimmed == "ls" ->
-                "total 36\n" +
-                "drwxr-xr-x 5 admin admin 4096 Sep 16 12:00 .\n" +
-                "drwxr-xr-x 3 root  root  4096 Aug 01 10:15 ..\n" +
-                "-rw------- 1 admin admin  984 Sep 16 11:30 .bash_history\n" +
-                "drwx------ 2 admin admin 4096 Aug 01 10:20 .ssh\n" +
-                "drwxr-xr-x 4 admin admin 4096 Aug 15 14:00 docker-compose\n" +
-                "-rw-r--r-- 1 admin admin  245 Sep 01 08:30 tailscale_setup.sh\n"
-            trimmed == "pwd" ->
-                "/home/admin\n"
-            trimmed == "free -h" ->
-                "               total        used        free      shared  buff/cache   available\n" +
-                "Mem:            31Gi       8.4Gi        18Gi       210Mi       5.1Gi        22Gi\n" +
-                "Swap:          4.0Gi          0B       4.0Gi\n"
-            trimmed == "uptime" ->
-                " 17:00:15 up 14 days,  6:23,  2 users,  load average: 0.18, 0.22, 0.19\n"
-            trimmed == "systemctl status" || trimmed.startsWith("systemctl status") ->
-                "● homeserver-node\n" +
-                "    State: running\n" +
-                "     Jobs: 0 queued\n" +
-                "   Failed: 0 units\n" +
-                "    Since: Mon 2026-09-02 10:37:15 UTC; 14 days ago\n"
-            trimmed == "tailscale status" ->
-                "100.112.44.89   homeserver           admin@       linux   active; direct\n" +
-                "100.84.19.23    pixel-phone          admin@       android active; direct\n" +
-                "100.99.10.5     work-laptop          admin@       macos   idle\n"
-            trimmed.startsWith("cat ") ->
-                "Sample content of ${trimmed.removePrefix("cat ").trim()}:\n# Tailscale SSH managed host\nAllowUsers admin\n"
-            trimmed == "clear" -> {
-                clearBuffer()
-                appendOutput("\u001B[32madmin@homeserver:~$\u001B[0m ")
-                return
-            }
-            trimmed.isEmpty() -> ""
-            else ->
-                "bash: $trimmed: command simulated in sandbox mode. Try: docker ps, df -h, free -h, uptime, ls -la, nano\n"
-        }
-        appendOutput(response)
-        appendOutput("\u001B[32madmin@homeserver:~$\u001B[0m ")
+        pendingOutput.trySend(Output(newText.replace("\n", "\r\n").toByteArray(Charsets.UTF_8), localRun))
     }
 
     fun disconnect() {
@@ -413,7 +353,8 @@ class SshTerminalSession(
         _reconnectAttempt.value = 0
         disconnectInternal()
         _connectionState.value = TerminalConnectionState.Disconnected
-        appendOutput("\n\u001B[33m[DISCONNECTED] Sesi SSH dihentikan oleh pengguna.\u001B[0m\n")
+        if (isLocal) appendOutput("\n[Android shell closed]\n")
+        else appendOutput("\n\u001B[33m[DISCONNECTED] Sesi SSH dihentikan oleh pengguna.\u001B[0m\n")
     }
 
     private fun scheduleReconnect(config: ServerConfig, attempt: Int) {
@@ -432,6 +373,7 @@ class SshTerminalSession(
         generation.incrementAndGet()
         connectJob?.cancel()
         connectJob = null
+        localPty = null // The reader releases the PTY in use{} after its bounded read returns.
         readJob?.cancel()
         readJob = null
         try {

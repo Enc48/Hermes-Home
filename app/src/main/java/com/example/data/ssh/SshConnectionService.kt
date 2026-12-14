@@ -30,7 +30,8 @@ class SshConnectionService : Service() {
         scope.launch {
             manager.sessions.flatMapLatest { sessions ->
                 if (sessions.isEmpty()) flowOf(false) else combine(sessions.map { it.connectionState }) { states ->
-                    states.any { it is TerminalConnectionState.Connected || it is TerminalConnectionState.Connecting }
+                    states.indices.any { i -> !sessions[i].isLocal &&
+                        (states[i] is TerminalConnectionState.Connected || states[i] is TerminalConnectionState.Connecting) }
                 }
             }.collectLatest { active ->
                 if (active) {

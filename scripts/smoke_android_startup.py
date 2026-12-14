@@ -10,7 +10,7 @@ APP_ID = 'com.aistudio.homeserver.thns'
 ACTIVITY = APP_ID + '/com.example.MainActivity'
 EMULATOR_PIN = '246810'
 TAB_LABELS = {
-    'Settings': ('Settings', 'Pengaturan'),
+    'Settings': ('Settings', 'Pengaturan', 'Setelan'),
     'Files': ('Files', 'Berkas'),
     'Hermes': ('Hermes',),
     'Terminal': ('Terminal',),
@@ -27,6 +27,9 @@ def find_tabs(tree):
                 bounds = re.findall(r'\d+', node.get('bounds', ''))
                 return int(bounds[1]) if len(bounds) == 4 else -1
             tabs[title] = max(matches, key=top)
+    for node in tree.iter('node'):
+        if node.get('text', '').strip() in ('Home', 'Beranda'):
+            tabs['Home'] = node
     return tabs
 
 
@@ -79,9 +82,12 @@ def exercise(output):
         assert_running()
         if tree is not None:
             nodes = list(tree.iter('node'))
-            if len(find_tabs(tree)) == len(TAB_LABELS):
-                # Check all four screens after real device-credential authentication.
-                for title in ('Settings', 'Files', 'Hermes', 'Terminal'):
+            initial_tabs = find_tabs(tree)
+            if TAB_LABELS.keys() <= initial_tabs.keys():
+                # Published 1.3.x builds do not have the middle Home tab yet.
+                for title in ('Settings', 'Files', 'Home', 'Hermes', 'Terminal'):
+                    if title not in initial_tabs:
+                        continue
                     tree = hierarchy(output, 'before-' + title.lower())
                     tabs_now = find_tabs(tree) if tree is not None else {}
                     if title not in tabs_now:
@@ -93,7 +99,7 @@ def exercise(output):
                     assert_running()
                     tree = hierarchy(output, 'after-' + title.lower())
                     # If lock screen returned after navigating, restart the loop.
-                    if tree is not None and len(find_tabs(tree)) < len(TAB_LABELS):
+                    if tree is not None and not TAB_LABELS.keys() <= find_tabs(tree).keys():
                         nodes_after = list(tree.iter('node'))
                         if find_unlock_button(nodes_after) is not None:
                             entered_pin = False

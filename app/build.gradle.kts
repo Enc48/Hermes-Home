@@ -48,14 +48,21 @@ if (!releaseStorePath.isNullOrBlank()) {
 
 android {
   namespace = "com.example"
+  ndkVersion = "28.2.13676358"
+  externalNativeBuild {
+    cmake {
+      path = file("src/main/cpp/CMakeLists.txt")
+      version = "3.22.1"
+    }
+  }
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
     applicationId = "com.aistudio.homeserver.thns"
     minSdk = 24
     targetSdk = 36
-    versionCode = 6
-    versionName = "1.3.2"
+    versionCode = 7
+    versionName = "1.4.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -93,7 +100,7 @@ android {
     }
     debug {
       applicationIdSuffix = ".preview"
-        versionNameSuffix = "-chat-preview"
+      versionNameSuffix = "-preview"
     }
     create("compact") {
       initWith(getByName("debug"))

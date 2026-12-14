@@ -1,6 +1,30 @@
 # Changelog
 
-## 1.3.2 (unreleased beta candidate)
+## 1.4.0 (beta)
+
+- Add manual in-app update checks, optional 12-hour checks and Android notifications. Verify downloads and ask Android to confirm installation.
+- Switch between Server & Web and General in chat or settings. Keep action confirmations independent of topic choice.
+
+- Let users preview and send one phone photo or UTF-8 text document, including Markdown, from Chat. Keep image data out of saved history.
+- Quote earlier messages, jump back to the original, and reveal new answers progressively with smaller copy controls.
+- Open new connections over the current terminal. Round menus and forms, space out file rows, and keep the document reader header visible while scrolling.
+
+- Pin the Docker list title and close control inside the system safe area while scrolling.
+- Add editable chat starters, title search, whole-answer copy, failed-reply retry and confirmation before deleting or clearing conversations. Keep deleted sessions from reappearing.
+- Simplify SFTP browsing, retain the current folder when changing AI models, and stage text previews in the chat composer for review before sending.
+
+- Show Docker container names, images and state independently of the compact CPU, memory, disk and uptime readings.
+- Keep terminal preferences inside Terminal. Put SSH and provider configuration under Server profiles and return to the calling screen on Back. Keep SFTP in Files and the host menu.
+- Retain shortcut references per open session and recognize common commands from existing terminal output when opening Recent.
+- Add Home with Linux metrics over the active SSH connection, encrypted web service shortcuts and saved command review.
+- Float Copy, Paste and Select all beside selected text. Cancel with Back, Escape or a tap outside the handles. Keep drag offsets stable and scroll at the viewport edges.
+- Replace the terminal simulation with an interactive Android shell (Terminal HP). Keep local sessions separate from SSH and stage chat suggestions in the device command editor. Move sessions and actions below the output and add an expandable keypad with navigation keys and F1–F12.
+- Expand working sessions to the full screen. Add inline tab switching and closing, a shortcut strip, saved commands, shell history navigation and six independent terminal color presets.
+- Defer other tabs and the terminal renderer until first use, share the initial profile read and load encrypted profiles off the UI thread. Keep the locked screen free of server details.
+- Group Settings by server profiles, SSH, provider and model, appearance, Terminal, chat and privacy. Keep Save in reach and confirm profile deletion and preference resets.
+- Use the launcher blue across the five-tab navigation, Terminal and Settings, with separate tones for light and dark backgrounds.
+
+## 1.3.2 (beta)
 
 - Refresh Terminal, Files, Hermes, Settings, and manual unlock, with light/dark/system themes and Indonesian/English/system language choices.
 - Add floating four-tab navigation with direct drag tracking, reduced redraw work, and page backgrounds behind its outside margins. Request the highest supported refresh rate at the current display resolution; actual FPS is not measured.

@@ -24,6 +24,10 @@ class StartupNavigationLabelsTest(unittest.TestCase):
             self.assertEqual('[180,720][270,780]', tabs['Hermes'].get('bounds'))
             self.assertEqual('[270,720][360,780]', tabs['Settings'].get('bounds'))
 
+    def test_five_tab_navigation(self):
+        tree = ET.fromstring('<hierarchy><node text="Beranda" /><node text="Setelan" /></hierarchy>')
+        self.assertEqual({'Settings', 'Home'}, set(find_tabs(tree)))
+
     def test_manual_unlock_recognizes_updated_button_and_pin_alternative(self):
         for label in ['Buka Hermes Home', 'Open Hermes Home', 'Buka Homeserver', 'Use PIN', 'Use screen lock']:
             node = ET.Element('node', {'text': label})

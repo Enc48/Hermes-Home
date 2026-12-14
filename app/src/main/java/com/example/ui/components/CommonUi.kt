@@ -9,6 +9,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -58,56 +60,58 @@ fun CustomScreenHeader(
     titleModifier: Modifier = Modifier,
     trailingContent: (@Composable () -> Unit)? = null
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .heightIn(min = 48.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // Quiet blue badge shared by the four main screens.
-        Box(
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val compact = trailingContent != null && maxWidth < 410.dp * LocalDensity.current.fontScale
+        Row(
             modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(BurntOrangeBadgeBg),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+                .heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = BurntOrange,
-                modifier = Modifier.size(24.dp)
-            )
-        }
+            if (!compact) Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(BurntOrangeBadgeBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = BurntOrange,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
 
-        Spacer(modifier = Modifier.width(12.dp))
+            if (!compact) Spacer(modifier = Modifier.width(12.dp))
 
-        Column(modifier = Modifier.weight(1f).heightIn(min = 48.dp).then(titleModifier), verticalArrangement = Arrangement.Center) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 22.sp,
-                    letterSpacing = (-0.7).sp,
-                    color = TextPrimary
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall.copy(
-                    color = TextSecondary,
-                    fontSize = 12.sp
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+            Column(modifier = Modifier.weight(1f).heightIn(min = 48.dp).then(titleModifier), verticalArrangement = Arrangement.Center) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = if (compact) 19.sp else 21.sp,
+                        letterSpacing = (-0.4).sp,
+                        color = TextPrimary
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
 
-        if (trailingContent != null) {
-            trailingContent()
+            if (trailingContent != null) {
+                trailingContent()
+            }
         }
     }
 }
@@ -120,7 +124,7 @@ fun TailHarnessCard(
     onLongClick: (() -> Unit)? = null,
     backgroundColor: Color = NavyDarkCard,
     borderColor: Color = NavyCardBorder,
-    shadowElevation: Dp = 2.dp,
+    shadowElevation: Dp = 0.dp,
     content: @Composable () -> Unit
 ) {
     if (onClick != null && onLongClick != null) {
@@ -128,7 +132,7 @@ fun TailHarnessCard(
             modifier = modifier
                 .fillMaxWidth()
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(17.dp),
             shadowElevation = shadowElevation,
             color = backgroundColor,
             border = BorderStroke(1.dp, borderColor)
@@ -138,7 +142,7 @@ fun TailHarnessCard(
     } else if (onClick != null) {
         Surface(
             modifier = modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(17.dp),
             shadowElevation = shadowElevation,
             color = backgroundColor,
             border = BorderStroke(1.dp, borderColor),
@@ -149,7 +153,7 @@ fun TailHarnessCard(
     } else {
         Surface(
             modifier = modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(17.dp),
             shadowElevation = shadowElevation,
             color = backgroundColor,
             border = BorderStroke(1.dp, borderColor)

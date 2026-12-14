@@ -1,0 +1,422 @@
+package com.example
+
+import android.content.Context
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
+import com.example.data.hermes.HermesApiClient
+import com.example.data.model.ServerConfig
+import com.example.data.preferences.AppPreferences
+import com.example.data.preferences.AppPreferencesStore
+import com.example.data.preferences.TerminalPalette
+import com.example.data.security.EncryptedStorage
+import com.example.data.ssh.SshTerminalManager
+import com.example.ui.settings.SettingsScreen
+import com.example.ui.terminal.TerminalScreen
+import com.example.ui.theme.MyApplicationTheme
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.RoborazziTaskType
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(NavigationTestRunner::class)
+@Config(sdk = [28], qualifiers = "w393dp-h800dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class WorkspaceDesignTest {
+    @get:Rule val compose = createComposeRule()
+    private lateinit var back: OnBackPressedDispatcher
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun capture(name: String) = compose.onRoot().captureRoboImage(
+        filePath = "build/outputs/workspace/$name.png",
+        roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record)
+    )
+
+    @Test fun compactLauncherKeypadAndSearch() {
+        val manager = SshTerminalManager().withTestPty()
+        var opened = ""
+        try {
+            compose.setContent {
+                back = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+                MyApplicationTheme(darkTheme = false) {
+                    Box(Modifier.size(320.dp, 560.dp)) {
+                        TerminalScreen(manager, ServerConfig(), onOpenConnections = { opened = "ssh" })
+                    }
+                }
+            }
+            capture("setup")
+            compose.onNodeWithTag("configure_terminal_host").performClick()
+            assertEquals("ssh", opened)
+            compose.onNodeWithContentDescription("Pengaturan terminal").performClick()
+            compose.onNodeWithTag("terminal_preferences_sheet").assertIsDisplayed()
+            compose.onNodeWithTag("terminal_font_increase").performScrollTo().assertIsDisplayed()
+            capturePanel("terminal_preferences_sheet")
+            compose.onNodeWithTag("close_terminal_preferences").performScrollTo().performClick()
+            compose.onNodeWithTag("host_library").assertIsDisplayed()
+            compose.onNodeWithTag("local_session").performClick()
+            compose.onNodeWithTag("terminal_keypad").performClick()
+            compose.onNodeWithText("F12").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("→").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Ctrl").performScrollTo().performClick().assertIsSelected()
+            capture("keys-small")
+            compose.runOnIdle { back.onBackPressed() }
+            compose.onNodeWithText("F12").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Cari output").performClick()
+            compose.onNodeWithTag("terminal_search").performTextInput("Hermes")
+            compose.waitUntil(5000) { compose.onAllNodesWithText("1/1").fetchSemanticsNodes().isNotEmpty() }
+            capture("search-small")
+            compose.runOnIdle { back.onBackPressed() }
+            compose.onNodeWithTag("terminal_search").assertDoesNotExist()
+        } finally { manager.destroy() }
+    }
+
+    @Test fun exitingAndReopeningKeepsTheSamePhoneTab() {
+        val manager = SshTerminalManager()
+        val first = TestPty()
+        val second = TestPty()
+        val opened = listOf(first, second).iterator()
+        manager.localFactory = { _, _, _ -> opened.next() }
+        try {
+            compose.setContent { MyApplicationTheme { TerminalScreen(manager, ServerConfig()) } }
+            compose.onNodeWithTag("local_session").performClick()
+            val tab = manager.activeSession.value
+            compose.waitUntil(5000) { first.size.first > 0 }
+            first.output.close()
+            compose.waitUntil(5000) { compose.onAllNodesWithTag("reopen_local_session").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Shell HP ditutup").assertIsDisplayed()
+            compose.onNodeWithTag("connect_ssh_button").assertDoesNotExist()
+            compose.onNodeWithTag("reopen_local_session").performClick()
+            compose.waitUntil(5000) { second.size.first > 0 }
+            compose.onNodeWithTag("reopen_local_session").assertDoesNotExist()
+            assertEquals(listOf(tab), manager.sessions.value)
+            assertEquals(1, first.closes.get())
+        } finally { manager.destroy() }
+    }
+
+    @Test fun sessionPanelAndTerminalActions() {
+        val manager = SshTerminalManager().withTestPty()
+        try {
+            manager.openTestPty()
+            manager.createSession(title = "Development")
+            manager.openTestPty()
+            compose.setContent {
+                MyApplicationTheme(darkTheme = false) { TerminalScreen(manager, ServerConfig()) }
+            }
+            capture("terminal-two-sessions")
+            compose.onNodeWithTag("terminal_session_picker").performClick()
+            compose.onNodeWithTag("pick_session_1").assertIsSelected()
+            capturePanel("session_panel")
+            compose.onNodeWithTag("pick_session_0").performClick()
+            assertEquals(manager.sessions.value[0], manager.activeSession.value)
+            compose.onNodeWithContentDescription("Menu terminal").performClick()
+            capturePanel("terminal_menu")
+            compose.onNodeWithTag("close_terminal_session").performClick()
+            compose.onNodeWithText("Batal").performClick()
+            assertEquals(2, manager.sessions.value.size)
+        } finally { manager.destroy() }
+    }
+
+    @Test fun savedHostFilteringAndLocalSession() {
+        val manager = SshTerminalManager().withTestPty()
+        val config = ServerConfig(sshHost = "lab.example.org", sshUser = "demo", sshPassword = "fixture")
+        try {
+            compose.setContent { MyApplicationTheme(darkTheme = true) { TerminalScreen(manager, config) } }
+            capture("hosts")
+            compose.onNodeWithTag("host_search").performTextInput("unknown")
+            compose.onNodeWithTag("connect_ssh_button").assertDoesNotExist()
+            compose.onNodeWithTag("host_search").performTextReplacement("DEMO")
+            compose.onNodeWithTag("connect_ssh_button").assertIsDisplayed()
+            compose.onNodeWithTag("local_session").performClick()
+            compose.onNodeWithTag("terminal_keypad").performClick()
+            compose.onNodeWithText("F12").assertIsDisplayed()
+            capture("keys")
+        } finally { manager.destroy() }
+    }
+
+    @Test fun workspaceOpensToolsAndReturnsWithoutDisconnecting() {
+        val manager = SshTerminalManager().withTestPty()
+        val prefs = androidx.compose.runtime.mutableStateOf(AppPreferences())
+        var expanded = false
+        try {
+            manager.openTestPty()
+            val first = manager.activeSession.value
+            compose.setContent {
+                back = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+                MyApplicationTheme { TerminalScreen(manager, ServerConfig(), preferences = prefs.value,
+                    onPreferencesChange = { prefs.value = it }, onExpanded = { expanded = it }) }
+            }
+            compose.onNodeWithTag("terminal_back").assertIsDisplayed()
+            assertEquals(true, expanded)
+            capture("terminal-full")
+            val canvas = compose.onNodeWithTag("terminal_canvas").fetchSemanticsNode().boundsInRoot
+            org.junit.Assert.assertTrue(canvas.height > 680f)
+            compose.onNodeWithTag("terminal_keypad").performClick()
+            compose.onNodeWithTag("tool_appearance").performClick()
+            compose.onNodeWithTag("deck_larger").performClick()
+            compose.onNodeWithTag("deck_font").performClick()
+            compose.onNodeWithText("Fira Code").performClick()
+            compose.onNodeWithTag("palette_ocean").performClick().assertIsSelected()
+            capture("terminal-appearance")
+            assertEquals(13, prefs.value.terminalFontSize)
+            assertEquals("fira", prefs.value.terminalFont)
+            assertEquals(TerminalPalette.OCEAN.background, first.engine.emulator.mColors.mCurrentColors[com.termux.terminal.TextStyle.COLOR_INDEX_BACKGROUND])
+            compose.onNodeWithTag("tool_snippets").performClick()
+            compose.onNodeWithText("Sys Info").assertIsDisplayed()
+            capture("terminal-snippets")
+            compose.onNodeWithText("Sys Info").performClick()
+            compose.onNodeWithTag("terminal_command_draft").assertTextContains("uname -a")
+            capturePanel("terminal_editor")
+            compose.onNodeWithText("Batal").performClick()
+            compose.onNodeWithTag("terminal_keypad").performClick()
+            compose.onNodeWithTag("tool_history").performClick()
+            compose.waitUntil(5000) { compose.onAllNodesWithTag("recent_empty").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("recent_empty").assertIsDisplayed()
+            compose.onNodeWithTag("tool_snippets").performClick()
+            compose.onNodeWithText("Sys Info").performClick()
+            compose.onNodeWithText("Sisipkan ke terminal").performClick()
+            compose.onNodeWithTag("terminal_keypad").performClick()
+            compose.onNodeWithTag("tool_history").performClick()
+            compose.waitUntil(5000) { compose.onAllNodesWithText("Sys Info").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Sys Info").assertIsDisplayed()
+            capture("terminal-history")
+            compose.onNodeWithTag("terminal_keyboard").performClick()
+            compose.onNodeWithTag("terminal_tray").assertDoesNotExist()
+            compose.onNodeWithTag("new_terminal_session").performClick()
+            compose.onNodeWithTag("new_connection_popup").assertIsDisplayed()
+            compose.onNodeWithTag("terminal_canvas").assertIsDisplayed()
+            capturePanel("new_connection_popup")
+            compose.onNodeWithContentDescription("Batal").performClick()
+            compose.onNodeWithTag("new_connection_popup").assertDoesNotExist()
+            assertEquals(first, manager.activeSession.value)
+            compose.onNodeWithTag("new_terminal_session").performClick()
+            compose.onNodeWithTag("new_local_session").performClick()
+            compose.onNodeWithTag("session_${first.id}").performClick()
+            assertEquals(first, manager.activeSession.value)
+            compose.onNodeWithTag("terminal_keypad").performClick()
+            compose.onNodeWithTag("tool_history").performClick()
+            compose.waitUntil(5000) { compose.onAllNodesWithText("Sys Info").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("Sys Info").performClick()
+            compose.onNodeWithTag("terminal_command_draft").assertTextContains("uname -a")
+            compose.onNodeWithText("Batal").performClick()
+            compose.onNodeWithTag("rail_close").performClick()
+            compose.onNodeWithText("Batal").performClick()
+            compose.runOnIdle { back.onBackPressed() }
+            compose.onNodeWithTag("resume_terminal").assertIsDisplayed()
+            assertEquals(false, expanded)
+            compose.onNodeWithTag("resume_terminal").performClick()
+            compose.onNodeWithTag("terminal_session_picker").assertIsSelected()
+            assertEquals(2, manager.sessions.value.size)
+            org.junit.Assert.assertTrue(first.connectionState.value is com.example.data.ssh.TerminalConnectionState.Connected)
+        } finally { manager.destroy() }
+    }
+
+    @Test fun firstVisitDefersOtherPagesAndRetainsVisitedState() {
+        val selected = androidx.compose.runtime.mutableStateOf(AppTab.TERMINAL)
+        val starts = mutableListOf<AppTab>()
+        compose.setContent {
+            AppTab.entries.forEach { tab ->
+                androidx.compose.runtime.key(tab) {
+                    if (rememberVisited(tab, selected.value)) {
+                        androidx.compose.runtime.DisposableEffect(tab) { starts.add(tab); onDispose {} }
+                    }
+                }
+            }
+        }
+        compose.runOnIdle { assertEquals(listOf(AppTab.TERMINAL), starts); selected.value = AppTab.FILES }
+        compose.runOnIdle { selected.value = AppTab.TERMINAL }
+        compose.runOnIdle { selected.value = AppTab.FILES }
+        compose.runOnIdle { assertEquals(listOf(AppTab.TERMINAL, AppTab.FILES), starts) }
+    }
+
+    @Test fun palettePersistsWithoutChangingAppTheme() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Context>()
+        AppPreferencesStore(context).use { it.update(AppPreferences(terminalPalette = "sand", themeMode = "dark")) }
+        AppPreferencesStore(context).use {
+            assertEquals("sand", it.state.value.terminalPalette)
+            assertEquals("dark", it.state.value.themeMode)
+            it.update(it.state.value.copy(terminalPalette = "unknown"))
+            assertEquals("hermes", it.state.value.terminalPalette)
+        }
+    }
+
+    private fun settings(dark: Boolean, compact: Boolean = dark) {
+        compose.setContent {
+            val context = LocalContext.current
+            val storage = remember {
+                // Profile metadata only. The JVM has no Android credential keystore.
+                context.getSharedPreferences("homeserver_encrypted_vault", Context.MODE_PRIVATE).edit()
+                    .putString("saved_profile_ids", "lab,dev")
+                    .putString("active_profile_id", "lab")
+                    .putString("profile_lab_name", "Home Lab")
+                    .putString("profile_dev_name", "Development").commit()
+                EncryptedStorage(context)
+            }
+            back = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
+            MyApplicationTheme(darkTheme = dark) {
+                Box(if (compact) Modifier.size(320.dp, 580.dp) else Modifier.fillMaxSize()) {
+                    SettingsScreen(storage, remember { HermesApiClient() }, onConfigUpdated = { error("Unexpected save") },
+                        bottomOverlayInset = 84.dp)
+                    TailHarnessBottomNav(AppTab.SETTINGS, {}, Modifier.align(Alignment.BottomCenter), animationsEnabled = false)
+                }
+            }
+        }
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun capturePanel(tag: String) = compose.onNodeWithTag(tag).captureRoboImage(
+        filePath = "build/outputs/workspace/$tag.png",
+        roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record)
+    )
+
+    @Test fun updateScreenShowsCachedVersionWithoutAutomaticDownload() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val candidate = com.example.data.update.AppUpdate("v1.5.0-beta.1", BuildConfig.VERSION_CODE + 1, 16_000_000, "a".repeat(64))
+        com.example.data.update.UpdateStatus.record(context, candidate, background = false)
+        settings(true, compact = false)
+        openDetail("updates")
+        compose.onNodeWithTag("update_version").assertTextContains(candidate.tag, substring = true)
+        compose.onNodeWithTag("download_update").assertIsEnabled()
+        compose.onNodeWithTag("install_update").assertDoesNotExist()
+        compose.onNodeWithTag("update_automatic").assertIsOff()
+        compose.onNodeWithTag("check_update").assertIsEnabled()
+        capture("updates")
+        compose.onNodeWithTag("settings_back").performClick()
+        compose.onNodeWithTag("update_version").assertDoesNotExist()
+    }
+
+    @Test fun profilePopupsAndOfflineDocumentsCanBeDismissed() {
+        settings(true, compact = false)
+        openDetail("connection")
+        val list = compose.onNodeWithTag("settings_list")
+        for ((entry, dialog) in listOf("profile_export" to "backup_dialog", "profile_import" to "import_dialog")) {
+            list.performScrollToNode(hasTestTag(entry))
+            compose.onNodeWithTag(entry).performScrollTo().performClick()
+            compose.onNodeWithTag(dialog).assertIsDisplayed()
+            capturePanel(dialog)
+            compose.onNodeWithText("Batal").performClick()
+            compose.onNodeWithTag(dialog).assertDoesNotExist()
+        }
+        compose.onNodeWithTag("settings_back").performClick()
+        openDetail("about")
+        list.performScrollToNode(hasTestTag("app_notices"))
+        capture("documents")
+        list.performScrollToNode(hasTestTag("app_license"))
+        compose.onNodeWithTag("app_license").performScrollTo().performClick()
+        compose.waitUntil(10000) { compose.onAllNodesWithTag("document_text").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("document_text").assertTextContains("GNU GENERAL PUBLIC LICENSE", substring = true)
+        capturePanel("document_reader")
+        compose.onNodeWithTag("document_text").performTouchInput { swipeUp() }
+        compose.onNodeWithTag("close_document").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("document_reader").assertDoesNotExist()
+    }
+
+    @Test fun settingsChoiceSheetsShowCurrentOption() {
+        settings(true, compact = false)
+        for ((tag, id) in listOf("app_theme" to "system", "app_language" to "id")) {
+            compose.onNodeWithTag("${tag}_picker").performScrollTo().performClick()
+            compose.onNodeWithTag("${tag}_$id").assertIsSelected()
+            capturePanel("${tag}_choices")
+            compose.onNodeWithTag("${tag}_$id").performClick()
+            compose.onNodeWithTag("${tag}_choices").assertDoesNotExist()
+        }
+        compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("settings_chat"))
+        compose.onNodeWithTag("settings_chat").performScrollTo().performClick()
+        compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("chat_effort_picker"))
+        compose.onNodeWithTag("chat_effort_picker").performScrollTo().performClick()
+        compose.onNodeWithTag("chat_effort_high").performClick()
+        compose.onNodeWithTag("chat_effort_picker").assertTextContains("Tinggi")
+    }
+
+    private fun openDetail(section: String) {
+        val nested = section == "ssh" || section == "provider"
+        if (nested) {
+            compose.onNodeWithTag("settings_$section").assertDoesNotExist()
+            compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("settings_connection"))
+            compose.onNodeWithTag("settings_connection").performClick()
+        }
+        val tag = if (nested) "edit_profile_$section" else "settings_$section"
+        compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag(tag))
+        compose.onNodeWithTag(tag).performScrollTo().performClick()
+    }
+
+    private fun returnToIndex(section: String, backAction: () -> Unit) {
+        backAction()
+        if (section == "ssh" || section == "provider") {
+            compose.onNodeWithTag("edit_profile_$section").assertIsDisplayed()
+            backAction()
+        }
+        compose.onNodeWithTag("settings_back").assertDoesNotExist()
+    }
+
+    @Test fun darkSettingsWithBottomNavigation() {
+        settings(true, compact = false)
+        capture("settings-dark")
+        for (section in listOf("connection", "terminal", "chat", "ssh", "provider")) {
+            openDetail(section)
+            capture("settings-$section-dark")
+            val list = compose.onNodeWithTag("settings_list").fetchSemanticsNode().boundsInRoot
+            val bar = compose.onNodeWithTag("liquid_bottom_nav").fetchSemanticsNode().boundsInRoot
+            org.junit.Assert.assertTrue("Settings overlaps navigation on $section", list.bottom <= bar.top)
+            compose.onNodeWithTag("save_settings_button").assertDoesNotExist()
+            if (section == "provider") {
+                compose.onNodeWithTag("llm_provider_picker").performClick()
+                capturePanel("llm_provider_choices")
+                compose.onNodeWithTag("llm_provider_custom").performClick()
+                compose.onNodeWithTag("settings_test_ai").performScrollTo().assertIsDisplayed()
+            }
+            returnToIndex(section) { compose.onNodeWithTag("settings_back").performClick() }
+        }
+    }
+
+    @Test fun settingsDetailsAndBack() {
+        settings(false)
+        capture("settings")
+        for (section in listOf("terminal", "chat", "ssh", "provider")) {
+            openDetail(section)
+            compose.onNodeWithTag("settings_back").assertIsDisplayed()
+            if (section == "terminal" || section == "chat") compose.onNodeWithTag("settings_save_top").assertDoesNotExist()
+            else compose.onNodeWithTag("settings_save_top").assertIsDisplayed()
+            capture("settings-$section")
+            returnToIndex(section) { compose.runOnIdle { back.onBackPressed() } }
+        }
+    }
+
+    @Test fun compactSettingsAllowsCancelingDestructiveActions() {
+        settings(true)
+        capture("settings-dark-small")
+        compose.onNodeWithTag("settings_connection").performClick()
+        capture("profiles-small")
+        compose.onNodeWithTag("add_host").performClick()
+        compose.onNodeWithText("Nama profil").assertIsDisplayed()
+        compose.onNodeWithTag("settings_save_top").assertIsNotEnabled()
+        capture("add-host-small")
+        compose.onNodeWithText("Batal").performScrollTo().performClick()
+        compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("delete_profile"))
+        compose.onNodeWithTag("clear_profile_fields").performScrollTo().performClick()
+        compose.onNodeWithText("Batal").performClick()
+        compose.onNodeWithTag("delete_profile").performScrollTo().performClick()
+        compose.onNodeWithText("Batal").performClick()
+        compose.onNodeWithTag("settings_back").performClick()
+        compose.onNodeWithText("Home Lab").assertIsDisplayed()
+        compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("settings_about"))
+        compose.onNodeWithTag("settings_about").performClick()
+        compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("reset_app_preferences"))
+        compose.onNodeWithTag("reset_app_preferences").performClick()
+        compose.onNodeWithTag("confirm_reset").assertIsDisplayed()
+        compose.onNodeWithText("Batal").performClick()
+        compose.onNodeWithTag("confirm_reset").assertDoesNotExist()
+    }
+}

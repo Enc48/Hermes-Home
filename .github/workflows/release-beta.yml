@@ -26,6 +26,7 @@ jobs:
     outputs:
       tag: ${{ steps.metadata.outputs.tag }}
       version: ${{ steps.metadata.outputs.version }}
+      version_code: ${{ steps.metadata.outputs.version_code }}
       filename: ${{ steps.metadata.outputs.filename }}
     steps:
       - uses: actions/checkout@v5
@@ -50,6 +51,9 @@ jobs:
           case "$BETA_NUMBER" in ''|*[!0-9]*) echo 'Beta number must contain digits only.' >&2; exit 1;; esac
           APP_VERSION=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)
           test -n "$APP_VERSION"
+          VERSION_CODE=$(sed -n 's/.*versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts | head -n 1)
+          test -n "$VERSION_CODE"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           test -s PRIVACY.md
           test -s SECURITY.md
           test -s LICENSE
@@ -166,18 +170,23 @@ jobs:
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           APK_FILENAME: ${{ needs.prepare.outputs.filename }}
           APP_VERSION: ${{ needs.prepare.outputs.version }}
+          VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
         run: |
           cat > "$RUNNER_TEMP/release-notes.md" <<EOF
+          <!-- hermes-version-code: ${VERSION_CODE} -->
+
           Manage your homeserver from Android with SSH, SFTP, and self-hosted Hermes chat.
 
           **[Download Hermes Home for Android](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/${APK_FILENAME})** · Android 7.0+
 
-          ### Version ${APP_VERSION} beta
-          - Non-debuggable release build with minification disabled while investigating the 1.3.0 launch crash.
-          - Private HTTP destination checks apply to redirects and resolved addresses.
-          - Unused Firebase/Gemini template SDKs removed.
-          - Privacy and security documentation included with the download.
-          - GPL-3.0-only app license with corresponding source and third-party notices.
+          ### What's new in ${APP_VERSION} beta
+          - Monitor Linux CPU, memory, disk usage, uptime and Docker containers from Home.
+          - Open multiple SSH sessions or a real, non-root Android shell in Terminal.
+          - Browse SFTP files and review photos or text files before sending them to your AI provider.
+          - Switch Hermes between Server & Web and General, reply to earlier messages and see new answers appear progressively.
+          - Check for updates in Settings. Enable optional notifications for future builds. Android still asks for confirmation before installing.
+
+          **Upgrading:** Install the signed APK over your existing GitHub beta. If you use the separate Preview app, this release installs alongside it. Do not clear data or uninstall to work around a signature mismatch.
 
           This beta uses the same signing identity as earlier GitHub beta APKs and can update those installations. Review the [changelog](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/CHANGELOG.md) and [known limitations](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/README.md#beta-limitations).
 

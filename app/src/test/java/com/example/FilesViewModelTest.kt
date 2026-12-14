@@ -48,8 +48,13 @@ class FilesViewModelTest {
             vm.navigateTo("/home/admin/docker", configA)
             withTimeout(5_000) { vm.uiState.first { !it.isLoading } }
             assertEquals("/home/admin/docker", vm.uiState.value.currentPath)
+            vm.loadFiles(config = configA.copy(hermesModel = "other-model"))
+            withTimeout(5_000) { vm.uiState.first { !it.isLoading } }
+            assertEquals("/home/admin/docker", vm.uiState.value.currentPath)
+            vm.setViewingFile("demo.txt" to "previous preview")
             // Switching profile resets to home
             vm.loadFiles(config = configB)
+            assertNull(vm.uiState.value.viewingFileContent)
             withTimeout(5_000) { vm.uiState.first { !it.isLoading } }
             assertEquals("/home/admin", vm.uiState.value.currentPath)
             assertNull(vm.uiState.value.errorMessage)

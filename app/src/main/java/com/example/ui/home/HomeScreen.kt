@@ -1,0 +1,220 @@
+package com.example.ui.home
+
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import com.example.ui.components.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.example.data.model.ServerConfig
+import com.example.data.model.ServiceLink
+import com.example.data.model.CustomSnippet
+import com.example.data.security.EncryptedStorage
+import com.example.data.ssh.*
+import com.example.ui.i18n.tr
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun HomeScreen(
+    manager: SshTerminalManager, config: ServerConfig, vault: EncryptedStorage, active: Boolean,
+    onSettings: () -> Unit, onTerminal: (CustomSnippet?) -> Unit
+) {
+    val session by manager.activeSession.collectAsState()
+    val connection by session.connectionState.collectAsState()
+    val local = session.isLocal
+    val connected = connection is TerminalConnectionState.Connected && !local
+    val target = if (connected || connection is TerminalConnectionState.Connecting) session.lastConfig ?: config else config
+    val owner = LocalLifecycleOwner.current
+    var refresh by remember { mutableIntStateOf(0) }
+    var loading by remember { mutableStateOf(false) }
+    var metrics by remember(session, connection, active) { mutableStateOf<ServerMetrics?>(null) }
+    var updated by remember(session, connection, active) { mutableStateOf(0L) }
+    var failed by remember(session, connection, active) { mutableStateOf(false) }
+    LaunchedEffect(session, connection, active, owner, refresh) {
+        if (!active || !connected) return@LaunchedEffect
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                loading = true
+                try {
+                    metrics = session.metrics()
+                    updated = System.currentTimeMillis()
+                    failed = false
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    metrics = null
+                    failed = true
+                } finally {
+                    loading = false
+                }
+                if (failed) break
+                delay(10_000)
+            }
+        }
+    }
+    val host = if (local) tr("Terminal HP", "Device terminal") else if (target.isSshConfigured)
+        "${target.sshUser}@${target.sshHost}:${target.sshPort}" else tr("Belum ada host", "No host configured")
+    HomeLayout(host, onSettings, if (connected) ({ refresh++ }) else null, loading) {
+        if (connected) {
+            ServerOverview(metrics, updated, failed, onRefresh = { refresh++ }, onTerminal = { onTerminal(null) }) {
+                if (active) key(session, connection) { DockerPanel(session, refresh) }
+            }
+        } else {
+            val connecting = connection is TerminalConnectionState.Connecting
+            ConnectionHero(
+                title = when {
+                    local -> tr("Sesi di perangkat ini", "On this device")
+                    connecting -> tr("Menghubungkan…", "Connecting…")
+                    connection is TerminalConnectionState.Error -> tr("Koneksi gagal", "Connection failed")
+                    else -> tr("Pantau server Linux", "Monitor a Linux server")
+                },
+                detail = if (local) tr("Pilih sesi SSH di Terminal untuk melihat data server.", "Choose an SSH session in Terminal to view server data.")
+                    else tr("Lihat CPU, RAM, disk, uptime, dan container Docker lewat SSH.",
+                        "View CPU, RAM, disk, uptime and Docker containers over SSH."),
+                action = when {
+                    local -> tr("Buka Terminal", "Open Terminal")
+                    !target.isSshConfigured -> tr("Atur koneksi", "Set up connection")
+                    else -> tr("Hubungkan SSH", "Connect SSH")
+                }, connecting = connecting
+            ) {
+                when {
+                    local -> onTerminal(null)
+                    !target.isSshConfigured -> onSettings()
+                    else -> manager.connect(target)
+                }
+            }
+        }
+        if (active && !local && target.isSshConfigured) key(target.sshHost, target.sshPort, target.sshUser) {
+            Services(vault, target)
+        }
+        if (active && connected) {
+            var snippets by remember(vault) { mutableStateOf(emptyList<CustomSnippet>()) }
+            LaunchedEffect(vault) {
+                snippets = withContext(Dispatchers.IO) { vault.loadCustomSnippets().sortedBy { it.isDefault } }
+            }
+            QuickCommands(snippets, onTerminal)
+        }
+    }
+}
+
+@Composable
+internal fun QuickCommands(snippets: List<CustomSnippet>, onTerminal: (CustomSnippet) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(tr("Perintah cepat", "Quick commands"), color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            snippets.forEach { snippet ->
+                FilledTonalButton(onClick = { onTerminal(snippet) }, shape = RoundedCornerShape(12.dp)) {
+                    Text(snippet.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Services(vault: EncryptedStorage, target: ServerConfig) {
+    val context = LocalContext.current
+    var links by remember { mutableStateOf<List<ServiceLink>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<ServiceLink?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val error = tr("Pintasan tidak bisa disimpan", "Could not save shortcuts")
+    LaunchedEffect(vault) {
+        try {
+            links = withContext(Dispatchers.IO) { vault.loadServices(target) }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) { failed = true }
+    }
+    fun save(next: List<ServiceLink>) {
+        if (saving) return
+        saving = true
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { vault.saveServices(target, next) }
+                links = next
+                editing = null
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                Toast.makeText(context, error, Toast.LENGTH_SHORT).show()
+            } finally { saving = false }
+        }
+    }
+    val items = links.orEmpty()
+    val openError = tr("Alamat tidak valid atau browser tidak tersedia", "Invalid address or browser unavailable")
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        ServicesHeader(items.size, failed, links != null && !saving) { editing = ServiceLink("", 0, true) }
+        if (items.isNotEmpty()) Surface(shape = RoundedCornerShape(18.dp)) {
+            Column {
+                items.forEachIndexed { i, link ->
+                    val address = link.address(target.sshHost)
+                    if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    ListItem(headlineContent = { Text(link.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = { Text(address ?: "—", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        leadingContent = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) },
+                        trailingContent = { IconButton(onClick = { editing = link }) { Icon(Icons.Default.Edit, tr("Ubah ${link.name}", "Edit ${link.name}")) } },
+                        modifier = Modifier.clickable {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(requireNotNull(address)))) }
+                                .onFailure { Toast.makeText(context, openError, Toast.LENGTH_SHORT).show() }
+                        })
+                }
+            }
+        }
+    }
+    editing?.let { original ->
+        var name by remember(original) { mutableStateOf(original.name) }
+        var port by remember(original) { mutableStateOf(if (original.port == 0) "" else original.port.toString()) }
+        var secure by remember(original) { mutableStateOf(original.https) }
+        val link = ServiceLink(name.trim(), port.toIntOrNull() ?: 0, secure)
+        val address = link.address(target.sshHost)
+        FormDialog(onDismissRequest = { editing = null }, modifier = Modifier.testTag("service_dialog"),
+            title = { PanelTitle(Icons.Default.Link, tr("Pintasan layanan", "Service shortcut")) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it.take(48) }, modifier = Modifier.fillMaxWidth(), shape = FieldShape, singleLine = true, label = { Text(tr("Nama", "Name")) })
+                OutlinedTextField(port, { port = it.filter(Char::isDigit).take(5) }, modifier = Modifier.fillMaxWidth(), shape = FieldShape, singleLine = true, label = { Text("Port") },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("HTTPS", modifier = Modifier.weight(1f))
+                    Switch(secure, { secure = it })
+                }
+                Surface(shape = FieldShape, color = MaterialTheme.colorScheme.background) {
+                    Text(address ?: target.sshHost, Modifier.fillMaxWidth().padding(12.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+                if (original in items) TextButton(enabled = !saving, onClick = { save(items - original) }) {
+                    Text(tr("Hapus pintasan", "Remove shortcut"), color = MaterialTheme.colorScheme.error)
+                }
+            } }, confirmButton = {
+                Button(shape = FieldShape, enabled = !saving && link.name.isNotBlank() && address != null && link !in (items - original),
+                    onClick = { save(if (original in items) items.map { if (it == original) link else it } else items + link) }) {
+                    Text(tr("Simpan", "Save"))
+                }
+            }, dismissButton = { TextButton(onClick = { editing = null }) { Text(tr("Batal", "Cancel")) } })
+    }
+}

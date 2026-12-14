@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -30,13 +31,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CreateNewFolder
-import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -46,10 +44,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.NoteAdd
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SaveAlt
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -81,13 +76,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.widthIn
-import com.example.ui.theme.FolderBlue
-import com.example.ui.theme.FolderPeach
-import com.example.ui.theme.FolderRose
-import com.example.ui.theme.FolderMint
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -99,16 +88,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.model.ServerConfig
 import com.example.data.sftp.RemoteFileItem
 import com.example.data.sftp.SftpManager
-import com.example.ui.components.CustomScreenHeader
 import com.example.ui.components.TailHarnessCard
 import com.example.ui.theme.BurntOrange
 import com.example.ui.theme.BurntOrangeBadgeBg
 import com.example.ui.theme.BurntOrangeBorder
-import com.example.ui.theme.NavyCardBorder
 import com.example.ui.theme.NavyDarkBackground
 import com.example.ui.theme.NavyDarkBorder
 import com.example.ui.theme.NavyDarkCard
-import com.example.ui.theme.NavyDarkSurface
 import com.example.ui.theme.TerminalCyan
 import com.example.ui.theme.TerminalGreen
 import com.example.ui.theme.TerminalRed
@@ -123,7 +109,6 @@ import androidx.compose.ui.platform.LocalResources
 import com.example.data.transfer.*
 import com.example.data.preferences.AppPreferencesStore
 import com.example.data.security.EncryptedStorage
-import androidx.compose.material.icons.filled.History
 import com.example.ui.i18n.tr
 
 @Composable
@@ -149,8 +134,7 @@ fun FilesScreen(
     val batches by transferStore.state.collectAsState()
     var showTransfers by rememberSaveable { mutableStateOf(false) }
     var selectedTransfer by rememberSaveable { mutableStateOf<String?>(null) }
-    var fileActions by remember { mutableStateOf(false) }
-    var sortMenu by remember { mutableStateOf(false) }
+    val sshTarget = remember(serverConfig) { serverConfig.sftpTarget() }
     var reselectSource by remember { mutableStateOf<UploadBatch?>(null) }
     DisposableEffect(transferStore, appearanceStore) { onDispose { transferStore.close(); if (preferencesStore == null) appearanceStore.close() } }
     val uiState by viewModel.uiState.collectAsState()
@@ -209,7 +193,7 @@ fun FilesScreen(
     var itemsToDelete by remember { mutableStateOf<List<RemoteFileItem>?>(null) }
     var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    LaunchedEffect(uiState.currentPath, uiState.searchQuery, serverConfig) {
+    LaunchedEffect(uiState.currentPath, uiState.searchQuery, sshTarget, preferences.showHiddenFiles) {
         selectedPaths = emptySet()
         itemToDelete = null
         itemsToDelete = null
@@ -233,7 +217,7 @@ fun FilesScreen(
     // 1. If any dialog/file preview is open, dismiss it.
     // 2. If in a sub-directory, navigate up to parent folder.
     // 3. When at root directory ("/") and no dialog is open, BackHandler is disabled, allowing default system back behavior (closing tab/app).
-    val canNavigateUp = viewModel.canNavigateUp()
+    val canNavigateUp = serverConfig.isSshConfigured && viewModel.canNavigateUp()
     val isAnyOverlayOpen = itemToInspect != null || uiState.searchQuery.isNotBlank() || selectedPaths.isNotEmpty() || uiState.imagePreview != null || uiState.viewingFileContent != null || showNewFolderDialog || showNewFileDialog || itemToRename != null || itemToDelete != null || itemsToDelete != null
 
     BackHandler(enabled = isTabActive && (canNavigateUp || isAnyOverlayOpen)) {
@@ -349,7 +333,7 @@ fun FilesScreen(
     }
 
     // Initial load and reload when config changes
-    LaunchedEffect(serverConfig) {
+    LaunchedEffect(sshTarget) {
         viewModel.loadFiles(config = serverConfig)
     }
 
@@ -371,33 +355,16 @@ fun FilesScreen(
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            // Custom Screen Header
-            CustomScreenHeader(
-                icon = Icons.Default.FolderOpen,
-                title = tr("Berkas", "Files"),
-                subtitle = if (serverConfig.isSshConfigured) serverConfig.sshHost else tr("Jelajahi file server", "Browse server files"),
-                trailingContent = {
-                    Row {
-                        IconButton(
-                            onClick = { selectedTransfer = null; showTransfers = true },
-                            modifier = Modifier.size(44.dp).testTag("transfer_history_button")
-                        ) {
-                            Icon(
-                                Icons.Default.History,
-                                contentDescription = stringResource(R.string.transfer_history),
-                                tint = BurntOrange
-                            )
-                        }
-                        Box {
-                            IconButton(onClick = { fileActions = true }, modifier = Modifier.size(44.dp)) { Icon(Icons.Default.MoreVert, stringResource(R.string.files_actions), tint = TextSecondary) }
-                            DropdownMenu(fileActions, { fileActions = false }) {
-                                DropdownMenuItem(enabled = serverConfig.isSshConfigured, text = { Text(stringResource(R.string.new_folder)) }, onClick = { fileActions = false; showNewFolderDialog = true }, modifier = Modifier.testTag("new_folder_button"))
-                                DropdownMenuItem(enabled = serverConfig.isSshConfigured, text = { Text(stringResource(R.string.new_file)) }, onClick = { fileActions = false; showNewFileDialog = true }, modifier = Modifier.testTag("new_file_button"))
-                                DropdownMenuItem(text = { Text(tr("Muat ulang", "Refresh")) }, onClick = { fileActions = false; viewModel.loadFiles(config = serverConfig) })
-                            }
-                        }
-                    }
-                }
+            if (selectedPaths.isEmpty()) FileBrowserBar(
+                host = serverConfig.sshHost.takeIf { serverConfig.isSshConfigured },
+                path = uiState.currentPath, query = uiState.searchQuery,
+                sort = preferences.filesSort, hidden = preferences.showHiddenFiles,
+                onHistory = { selectedTransfer = null; showTransfers = true },
+                onFolder = { showNewFolderDialog = true }, onFile = { showNewFileDialog = true },
+                onReload = { viewModel.loadFiles(config = serverConfig) },
+                onNavigate = { viewModel.navigateTo(it, serverConfig) }, onQuery = viewModel::updateSearchQuery,
+                onSort = { appearanceStore.update(preferences.copy(filesSort = it)) },
+                onHidden = { appearanceStore.update(preferences.copy(showHiddenFiles = !preferences.showHiddenFiles)) }
             )
 
             if (selectedPaths.isNotEmpty()) {
@@ -441,55 +408,11 @@ fun FilesScreen(
                 }
             }
 
-            if (serverConfig.isSshConfigured) FolderBreadcrumbs(uiState.currentPath) { viewModel.navigateTo(it, serverConfig) }
-            if (serverConfig.isSshConfigured) {
-            OutlinedTextField(
-                value = uiState.searchQuery,
-                onValueChange = { viewModel.updateSearchQuery(it) },
-                placeholder = { Text(tr("Cari di folder ini dan subfolder...", "Search this folder and subfolders…"), color = TextSecondary, fontSize = 13.sp) },
-                trailingIcon = {
-                    if (uiState.searchQuery.isNotEmpty()) IconButton(onClick = { viewModel.updateSearchQuery("") }) {
-                        Icon(Icons.Default.Close, tr("Hapus pencarian", "Clear search"))
-                    }
-                },
-                leadingIcon = {
-                    Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp))
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(50),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = NavyDarkCard,
-                    unfocusedContainerColor = NavyDarkCard,
-                    focusedBorderColor = BurntOrange,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                    .heightIn(min = 56.dp)
-            )
-
-            if (serverConfig.isSshConfigured) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(tr("${filteredList.size} item", "${filteredList.size} items"), color = TextSecondary, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                Box {
-                    TextButton(onClick = { sortMenu = true }, modifier = Modifier.testTag("files_sort")) { Text(stringResource(R.string.files_sort), color = BurntOrange) }
-                    DropdownMenu(sortMenu, { sortMenu = false }) {
-                        listOf("name" to R.string.sort_name, "modified" to R.string.sort_modified, "size" to R.string.sort_size).forEach { (sort, label) ->
-                            DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { appearanceStore.update(preferences.copy(filesSort = sort)); sortMenu = false }, trailingIcon = { if (preferences.filesSort == sort) Icon(Icons.Default.CheckCircle, null) })
-                        }
-                        DropdownMenuItem(text = { Text(stringResource(R.string.hidden_files)) }, onClick = { appearanceStore.update(preferences.copy(showHiddenFiles = !preferences.showHiddenFiles)); sortMenu = false }, trailingIcon = { Checkbox(preferences.showHiddenFiles, null) })
-                    }
-                }
-            }
-
-            }
             if (uiState.searchQuery.isNotBlank()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        if (uiState.isSearching) "Mencari… ${uiState.files.size} hasil di ${uiState.currentPath} dan subfolder" else
-                            "${uiState.files.size} hasil di ${uiState.currentPath} dan subfolder",
+                        if (uiState.isSearching) tr("Mencari… ${filteredList.size} hasil", "Searching… ${filteredList.size} results")
+                        else tr("${filteredList.size} hasil di folder dan subfolder", "${filteredList.size} results in folder and subfolders"),
                         color = TextSecondary, fontSize = 12.sp, modifier = Modifier.weight(1f)
                     )
                     if (uiState.isSearching) TextButton(onClick = viewModel::stopSearch) { Text(tr("Berhenti", "Stop")) }
@@ -572,7 +495,7 @@ fun FilesScreen(
                 when {
                     !serverConfig.isSshConfigured -> {
                         Column(
-                            Modifier.fillMaxSize().padding(28.dp),
+                            Modifier.fillMaxSize().padding(bottom = bottomOverlayInset).verticalScroll(rememberScrollState()).padding(28.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
@@ -580,13 +503,13 @@ fun FilesScreen(
                                 Icon(Icons.Default.FolderOpen, null, tint = BurntOrange, modifier = Modifier.size(34.dp))
                             }
                             Spacer(Modifier.height(18.dp))
-                             Text(tr("Hubungkan ke server", "Connect to a server"), color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text(tr("Hubungkan ke server", "Connect to a server"), color = TextPrimary, fontSize = 21.sp, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(6.dp))
-                            Text(tr("Simpan konfigurasi SSH di Settings untuk menjelajahi dan mengelola file.", "Save an SSH connection in Settings to browse and manage server files."),
+                            Text(tr("Atur koneksi SSH untuk membuka folder dan memindahkan berkas lewat SFTP.", "Set up SSH to browse folders and transfer files over SFTP."), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 color = TextSecondary, fontSize = 14.sp, lineHeight = 20.sp)
                             Spacer(Modifier.height(18.dp))
                             Button(onClick = { onOpenSettings?.invoke() }, colors = ButtonDefaults.buttonColors(containerColor = BurntOrange)) {
-                                Text(tr("Buka Settings", "Open Settings"), color = MaterialTheme.colorScheme.onPrimary)
+                                Text(tr("Atur koneksi SSH", "Set up SSH"), color = MaterialTheme.colorScheme.onPrimary)
                             }
                         }
                     }
@@ -602,7 +525,7 @@ fun FilesScreen(
                     uiState.errorMessage != null -> {
                         Column(
                             modifier = Modifier
-                                .fillMaxSize()
+                                .fillMaxSize().padding(bottom = bottomOverlayInset).verticalScroll(rememberScrollState())
                                 .padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
@@ -674,33 +597,8 @@ fun FilesScreen(
         }
 
         // Floating Action Button for quick upload
-        if (serverConfig.isSshConfigured) FloatingActionButton(
-            onClick = launchFilePicker,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 20.dp + bottomOverlayInset)
-                .testTag("upload_file_fab"),
-            containerColor = BurntOrange,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    Icons.Default.FileUpload,
-                    contentDescription = tr("Unggah file", "Upload files"),
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    "Upload File",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
-                )
-            }
-        }
+        if (pendingUploads.isEmpty() && serverConfig.isSshConfigured && uiState.currentPath.isNotBlank() && selectedPaths.isEmpty() &&
+            uiState.searchQuery.isBlank() && uiState.errorMessage == null && !uiState.isLoading) UploadButton(bottomOverlayInset, launchFilePicker)
     }
 
     // New Folder Dialog
@@ -977,64 +875,55 @@ fun FilesScreen(
     val previewData = uiState.viewingFileContent
     if (previewData != null) {
         val (previewName, previewContent) = previewData
-        AlertDialog(
-            onDismissRequest = { viewModel.setViewingFile(null) },
-            containerColor = NavyDarkCard,
-            titleContentColor = TextPrimary,
-            title = { Text(previewName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            text = {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(260.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(NavyDarkBackground)
-                        .padding(12.dp)
-                ) {
-                    LazyColumn {
-                        item {
-                            Text(
-                                text = previewContent,
-                                color = TerminalGreen,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (onAskHermesAboutFile != null) {
-                        Button(
-                            onClick = {
-                                onAskHermesAboutFile(previewName, previewContent)
-                                viewModel.setViewingFile(null)
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = BurntOrangeBadgeBg,
-                                contentColor = BurntOrange
-                            ),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, BurntOrangeBorder)
-                        ) {
-                            Icon(Icons.Default.SmartToy, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(tr("Tanya Hermes", "Ask Hermes"), fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        }
-                    }
-                    Button(
-                        onClick = { viewModel.setViewingFile(null) },
-                        colors = ButtonDefaults.buttonColors(containerColor = BurntOrange)
-                    ) {
-                        Text(tr("Tutup", "Close"), color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    }
-                }
+        com.example.ui.components.FixedListDialog(onDismiss = { viewModel.setViewingFile(null) }) {
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(previewName, Modifier.weight(1f), fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                IconButton({ viewModel.setViewingFile(null) }) { Icon(Icons.Default.Close, tr("Tutup", "Close")) }
             }
-        )
+            SelectionContainer(Modifier.fillMaxWidth().weight(1f, fill = false).clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(14.dp)) {
+                Text(previewContent, color = TextPrimary, fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 20.sp)
+            }
+            if (onAskHermesAboutFile != null) TextButton({
+                onAskHermesAboutFile(previewName, previewContent)
+                viewModel.setViewingFile(null)
+            }, Modifier.fillMaxWidth().testTag("ask_about_file")) {
+                Icon(Icons.Default.SmartToy, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(tr("Tanya Hermes", "Ask Hermes"), fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BoxScope.UploadButton(bottomOverlayInset: androidx.compose.ui.unit.Dp, onUpload: () -> Unit) {
+    FloatingActionButton(
+        onClick = onUpload,
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 20.dp + bottomOverlayInset)
+            .testTag("upload_file_fab"),
+        containerColor = BurntOrange,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                Icons.Default.FileUpload,
+                contentDescription = tr("Unggah file", "Upload files"),
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                tr("Unggah", "Upload"),
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp
+            )
+        }
     }
 }
 
@@ -1057,12 +946,12 @@ internal fun FileItemsList(
     val (folders, files) = remember(items) { items.partition { it.isDirectory } }
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("files_list"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp + bottomOverlayInset),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 96.dp + bottomOverlayInset),
+        verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
         if (folders.isNotEmpty()) {
             item(key = "folders_header", contentType = "header") {
-                Text(tr("Folder", "Folders"), style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                FileGroup(tr("Folder", "Folders"), folders.size)
             }
         }
         items(folders, key = { it.path }, contentType = { "file_row" }) { item ->
@@ -1072,8 +961,7 @@ internal fun FileItemsList(
         }
         if (files.isNotEmpty()) {
             item(key = "files_header", contentType = "header") {
-                Text(tr("File", "Files"), style = MaterialTheme.typography.titleMedium, color = TextPrimary,
-                    modifier = Modifier.padding(top = 8.dp))
+                FileGroup(tr("File", "Files"), files.size)
             }
         }
         items(files, key = { it.path }, contentType = { "file_row" }) { item ->
@@ -1082,6 +970,12 @@ internal fun FileItemsList(
                 item.path in selectedPaths, selectedPaths.isNotEmpty(), showPath)
         }
     }
+}
+
+@Composable
+private fun FileGroup(label: String, count: Int) {
+    Text("$label  ·  $count", Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+        style = MaterialTheme.typography.labelLarge, color = TextSecondary, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable
@@ -1119,161 +1013,96 @@ fun FileItemCard(
         else -> Icons.AutoMirrored.Filled.InsertDriveFile
     }
 
-    val iconTint = if (item.isDirectory) BurntOrange else TerminalCyan
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(14.dp)
+    Row(Modifier.fillMaxWidth().clip(shape).background(if (isSelected) colors.primaryContainer else colors.surface)
+        .combinedClickable(onClick = onOpen, onLongClick = onLongClick).testTag("file_item_${item.name}")
+        .heightIn(min = 64.dp).padding(start = 12.dp, end = 2.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, Modifier.size(26.dp), tint = if (item.isDirectory) colors.primary else colors.onSurfaceVariant)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(item.name, color = colors.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val detail = listOfNotNull(formattedSize.takeUnless { item.isDirectory }, formattedDate.takeUnless { it == "-" }).joinToString("  ·  ")
+            if (detail.isNotEmpty()) Text(detail, color = colors.onSurfaceVariant, fontSize = 12.sp,
+                lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (showPath) {
+                Text(
+                    text = item.path,
+                    color = TextSecondary,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+        }
 
-    TailHarnessCard(
-        modifier = Modifier.testTag("file_item_${item.name}"),
-        onClick = onOpen,
-        onLongClick = onLongClick,
-        backgroundColor = NavyDarkCard,
-        borderColor = if (isSelected) BurntOrange else NavyCardBorder,
-        shadowElevation = 0.dp
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Icon Badge with rounded corners
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(BurntOrangeBadgeBg)
-                    .border(
-                        1.dp,
-                        if (item.isDirectory) BurntOrangeBorder else NavyDarkBorder,
-                        RoundedCornerShape(12.dp)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
+        // 3-dots Action Menu
+        if (selectionMode) {
+            Checkbox(checked = isSelected, onCheckedChange = { onOpen() })
+        } else Box {
+            IconButton(onClick = { menuExpanded = true }) {
                 Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(22.dp)
+                    Icons.Default.MoreVert,
+                    contentDescription = tr("Tindakan untuk ${item.name}", "Actions for ${item.name}"),
+                    tint = TextSecondary,
+                    modifier = Modifier.size(20.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.width(14.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = item.name,
-                        color = TextPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (!item.isDirectory) Text(
-                        item.extension.ifBlank { "FILE" }.uppercase(java.util.Locale.ROOT),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold, fontSize = 10.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 72.dp).clip(RoundedCornerShape(5.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 5.dp, vertical = 3.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = if (item.isDirectory) tr("Folder", "Folder") else formattedSize,
-                        color = TextSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    if (formattedDate != "-") {
-                        Text(" · ", color = TextSecondary, fontSize = 12.sp)
-                        Text(
-                            text = formattedDate,
-                            color = TextSecondary,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+            com.example.ui.components.AppMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false }
+            ) {
+                DropdownMenuItem(
+                    text = { Text(if (item.isDirectory) tr("Buka folder", "Open folder") else tr("Lihat isi file", "Preview file"), color = TextPrimary) },
+                    leadingIcon = {
+                        Icon(if (item.isDirectory) Icons.Default.FolderOpen else Icons.Default.Description, contentDescription = null, tint = BurntOrange)
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onOpen()
                     }
-                }
-                if (showPath) {
-                    Text(
-                        text = item.path,
-                        color = TextSecondary,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 2.dp)
-                    )
-                }
-            }
-
-            // 3-dots Action Menu
-            if (selectionMode) {
-                Checkbox(checked = isSelected, onCheckedChange = { onOpen() })
-            } else Box {
-                IconButton(onClick = { menuExpanded = true }) {
-                    Icon(
-                        Icons.Default.MoreVert,
-                        contentDescription = tr("Tindakan untuk ${item.name}", "Actions for ${item.name}"),
-                        tint = TextSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                    modifier = Modifier.background(NavyDarkCard)
-                ) {
+                )
+                DropdownMenuItem(
+                    text = { Text(tr("Informasi file", "File information"), color = TextPrimary) },
+                    leadingIcon = { Icon(Icons.Default.Info, null, tint = TextSecondary) },
+                    onClick = { menuExpanded = false; onInfo() }
+                )
+                if (!item.isDirectory) {
                     DropdownMenuItem(
-                        text = { Text(if (item.isDirectory) tr("Buka folder", "Open folder") else tr("Lihat isi file", "Preview file"), color = TextPrimary) },
+                        text = { Text(tr("Download ke HP", "Download to device"), color = TextPrimary) },
                         leadingIcon = {
-                            Icon(if (item.isDirectory) Icons.Default.FolderOpen else Icons.Default.Description, contentDescription = null, tint = BurntOrange)
+                            Icon(Icons.Default.SaveAlt, contentDescription = null, tint = TerminalCyan)
                         },
                         onClick = {
                             menuExpanded = false
-                            onOpen()
+                            onDownload()
                         }
                     )
-                    DropdownMenuItem(
-                        text = { Text(tr("Informasi file", "File information"), color = TextPrimary) },
-                        leadingIcon = { Icon(Icons.Default.Info, null, tint = TextSecondary) },
-                        onClick = { menuExpanded = false; onInfo() }
-                    )
-                    if (!item.isDirectory) {
-                        DropdownMenuItem(
-                            text = { Text(tr("Download ke HP", "Download to device"), color = TextPrimary) },
-                            leadingIcon = {
-                                Icon(Icons.Default.SaveAlt, contentDescription = null, tint = TerminalCyan)
-                            },
-                            onClick = {
-                                menuExpanded = false
-                                onDownload()
-                            }
-                        )
+                }
+                DropdownMenuItem(
+                    text = { Text(tr("Ganti nama", "Rename"), color = TextPrimary) },
+                    leadingIcon = {
+                        Icon(Icons.Default.DriveFileRenameOutline, contentDescription = null, tint = TextSecondary)
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onRename()
                     }
-                    DropdownMenuItem(
-                        text = { Text(tr("Ganti nama", "Rename"), color = TextPrimary) },
-                        leadingIcon = {
-                            Icon(Icons.Default.DriveFileRenameOutline, contentDescription = null, tint = TextSecondary)
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onRename()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(tr("Hapus", "Delete"), color = TerminalRed) },
-                        leadingIcon = {
-                            Icon(Icons.Default.Delete, contentDescription = null, tint = TerminalRed)
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onDelete()
-                        }
-                    )
-                }
+                )
+                DropdownMenuItem(
+                    text = { Text(tr("Hapus", "Delete"), color = TerminalRed) },
+                    leadingIcon = {
+                        Icon(Icons.Default.Delete, contentDescription = null, tint = TerminalRed)
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onDelete()
+                    }
+                )
             }
         }
     }

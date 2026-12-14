@@ -75,6 +75,8 @@ class AppearanceTest {
                 scheme.onBackground to scheme.background,
                 scheme.onSurfaceVariant to scheme.surfaceContainerHighest,
                 scheme.onPrimary to scheme.primary,
+                scheme.primary to scheme.primaryContainer,
+                scheme.primary to scheme.background,
                 scheme.onPrimaryContainer to scheme.primaryContainer,
                 scheme.error to scheme.surface,
                 scheme.onError to scheme.error

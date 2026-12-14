@@ -1,5 +1,13 @@
 # Terminal, application settings, and Hermes chat
 
+## 1.4 workspace design
+
+Start at saved hosts, then give the working session the full dark canvas above a thumb-level session rail. Use Jakarta for controls, mono for commands, neutral ink for output, and the launcher blue (#3B82F6) with lighter blue for the active endpoint and cursor. Float Copy, Paste and Select all beside the selected text, keeping the keyboard and shortcut strip in place. Let Back cancel selection before leaving the session. Open SSH and provider pages from Server profiles. Both Back controls return to the calling screen. The terminal settings sheet keeps the launcher or session underneath it. Check narrow and normal widths, disconnected, local Android, live SSH, search, selection and expanded keys. Preserve the SSH transport and scrollback across navigation.
+
+The session rail provides Back, scrollable session tabs, close, add and tools. Back returns to the launcher without disconnecting. The main navigation stays off the working canvas. The tool tray replaces the shortcut strip and offers keys, snippets, history and appearance. Its palette is independent of app appearance. Saved commands always open review first. Recent shortcuts reference IDs in session memory, including reviewed Home shortcuts. Opening History also matches common commands against completed prompt lines in the existing scrollback. SFTP opens Files from the configured host menu.
+
+## Earlier preview
+
 This records the first terminal/chat preview. The later screenshot-driven chat revision, new-chat fix, and terminal session removal behavior are documented in [chat-v2-ui.md](chat-v2-ui.md).
 
 This change improves everyday SSH use on a phone and makes application preferences affect the actual terminal and chat. The existing light application palette and dark terminal remain; the abandoned glass experiment is not included.
@@ -39,13 +47,13 @@ Settings has separate **Aplikasi** and **Koneksi & model** sections. Appearance 
 
 ## Terminal interactions
 
-- Long-press selects a word. Drag either endpoint to adjust the selection; the native action menu offers Copy, Paste, and Select all.
+- Long-press selects a word. Drag either endpoint to adjust the selection; the floating menu offers Copy, Paste, and Select all.
 - Drag and fling browse scrollback. The Output terbaru action returns to the live viewport. Session switching retains each session's viewport.
 - Pinch changes the font size within the same limits as Settings.
 - Ctrl and Alt support one-shot input. Physical keyboard modifier bytes are sent correctly; Ctrl+Shift+C/V operate selection/clipboard.
 - Search finds case-insensitive rendered text per terminal row in the current screen and scrollback, including wide Unicode cell coordinates. Previous/next move between matches. Refresh searches the latest buffer; results are limited to 1,000 matches.
 - A command composer and saved-command search allow reviewing/editing text before insertion. Custom commands can be added, edited, and removed using the existing encrypted snippet storage.
-- New sessions choose a saved host or an explicitly labelled local simulation. Up to five sessions can be selected, renamed, disconnected, or closed. Closing an earlier session preserves the currently selected session.
+- New sessions choose a saved SSH host or Terminal HP, which runs `/system/bin/sh` with app permissions. Up to five sessions can be selected, renamed, disconnected, or closed. Closing an earlier session preserves the currently selected session.
 
 ## Hermes chat and models
 

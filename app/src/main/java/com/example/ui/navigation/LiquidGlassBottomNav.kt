@@ -16,6 +16,8 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
@@ -79,11 +81,13 @@ fun LiquidGlassBottomNav(
     val onSelect by rememberUpdatedState(onTabSelected)
     val haptic = LocalHapticFeedback.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val shape = RoundedCornerShape(50)
-    val accent = if (darkTheme) Color(0xFF99C7FF) else Color(0xFF1452B8)
-    val idle = if (darkTheme) Color(0xFFE1E8F3) else Color(0xFF475569)
-    val tint = if (darkTheme) Color(0xFF172133) else Color(0xFFF5F8FF)
-    val edge = if (darkTheme) Color.White.copy(alpha = .28f) else Color.White.copy(alpha = .85f)
+    val shape = RoundedCornerShape(22.dp)
+    val indicatorShape = RoundedCornerShape(18.dp)
+    val palette = if (darkTheme) com.example.ui.theme.DarkColorScheme else com.example.ui.theme.LightColorScheme
+    val accent = if (darkTheme) palette.primary else palette.onPrimaryContainer
+    val idle = if (darkTheme) Color(0xFFA8B5CC) else Color(0xFF475569)
+    val tint = if (darkTheme) Color(0xFF192234) else Color(0xFFF9FBFF)
+    val edge = if (darkTheme) Color.White.copy(alpha = .09f) else Color(0xFFDBE5F4)
     val density = LocalDensity.current
     val barHeight = (64 + 12 * (density.fontScale - 1f).coerceIn(0f, 1f)).dp
 
@@ -123,7 +127,7 @@ fun LiquidGlassBottomNav(
         }
     }
 
-    Box(modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+    Box(modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center) {
         BoxWithConstraints(
             Modifier.widthIn(max = 520.dp).fillMaxWidth().height(barHeight)
@@ -132,7 +136,7 @@ fun LiquidGlassBottomNav(
                     val scale = 1f - .008f * motion.press.value
                     scaleX = scale; scaleY = scale
                 }
-                .shadow(8.dp, shape, clip = false)
+                .shadow(5.dp, shape, clip = false)
                 .clip(shape)
                 .background(remember(tint, darkTheme) {
                     Brush.verticalGradient(listOf(
@@ -174,8 +178,8 @@ fun LiquidGlassBottomNav(
                                         motion.settleFrom = motion.dragPosition
                                         motion.lastVelocity = motion.dragVelocity
                                     }
-                                    select(if (dragged) nearestNavigationTab(motion.dragPosition, tabs.size)
-                                        else navigationTabAt(change.position.x - inset, width, tabs.size, rtl))
+                                    // The indicator tracks the grab offset, but the finger picks the destination.
+                                    select(navigationTabAt(change.position.x - inset, width, tabs.size, rtl))
                                     break
                                 }
                                 if (!dragged && abs(dx) > viewConfiguration.touchSlop && abs(dx) > abs(dy)) {
@@ -207,7 +211,7 @@ fun LiquidGlassBottomNav(
                 }
         ) {
             val slotWidth = (maxWidth - 8.dp) / tabs.size
-            val indicatorTint = if (darkTheme) Color(0xFF25374F) else Color(0xFFDDEAFF)
+            val indicatorTint = palette.primaryContainer
             Box(
                 Modifier.padding(4.dp).width(slotWidth).fillMaxHeight()
                     .graphicsLayer {
@@ -218,8 +222,8 @@ fun LiquidGlassBottomNav(
                         scaleX = 1f + .065f * motion.press.value + stretch
                         scaleY = 1f + .09f * motion.press.value - stretch * .3f
                     }
-                    .clip(shape).background(indicatorTint)
-                    .border(.7.dp, edge, shape)
+                    .clip(indicatorShape).background(indicatorTint)
+                    .border(.7.dp, edge, indicatorShape)
                     .testTag("liquid_tab_indicator")
             )
             Row(Modifier.fillMaxSize().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -250,24 +254,27 @@ private fun GlassTab(
         } else bounce.snapTo(1f)
     }
     val label = when (tab) {
+        AppTab.HOME -> tr("Beranda", "Home")
         AppTab.FILES -> tr("Berkas", "Files")
-        AppTab.SETTINGS -> tr("Pengaturan", "Settings")
+        AppTab.SETTINGS -> tr("Setelan", "Settings")
         else -> tab.title
     }
     val outline = when (tab) {
+        AppTab.HOME -> Icons.Outlined.Home
         AppTab.TERMINAL -> Icons.Outlined.Terminal
         AppTab.FILES -> Icons.Outlined.FolderOpen
         AppTab.HERMES -> Icons.Outlined.Forum
         AppTab.SETTINGS -> Icons.Outlined.Settings
     }
     val fill = when (tab) {
+        AppTab.HOME -> Icons.Filled.Home
         AppTab.TERMINAL -> Icons.Filled.Terminal
         AppTab.FILES -> Icons.Filled.FolderOpen
         AppTab.HERMES -> Icons.Filled.Forum
         AppTab.SETTINGS -> Icons.Filled.Settings
     }
-    Column(modifier.clip(RoundedCornerShape(50))
-        .then(if (focused) Modifier.border(2.dp, accent, RoundedCornerShape(50)) else Modifier)
+    Column(modifier.clip(RoundedCornerShape(14.dp))
+        .then(if (focused) Modifier.border(2.dp, accent, RoundedCornerShape(14.dp)) else Modifier)
         .selectable(selected, interactionSource = interaction, indication = null, role = Role.Tab, onClick = onClick)
         .testTag(tab.tag).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -278,7 +285,7 @@ private fun GlassTab(
                 modifier = Modifier.fillMaxSize().graphicsLayer { alpha = filled.value })
         }
         Spacer(Modifier.height(3.dp))
-        Text(label, color = color, fontSize = 11.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+        Text(label, color = color, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = (-.15).sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

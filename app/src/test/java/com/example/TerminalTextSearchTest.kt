@@ -25,6 +25,17 @@ class TerminalTextSearchTest {
         assertEquals(11, result.endColumn)
     }
 
+    @Test fun repeatedMatchesKeepCellOffsetsAndStopAtTheResultLimit() {
+        val engine = TerminalEngine {}
+        engine.append(("界a".repeat(20) + "\r\n").repeat(60).toByteArray())
+        val matches = TerminalTextSearch.find(engine, "a")
+        assertEquals(1000, matches.size)
+        matches.forEachIndexed { index, match ->
+            assertEquals((index % 20) * 3 + 2, match.startColumn)
+            assertEquals(match.startColumn, match.endColumn)
+        }
+    }
+
     @Test fun historyIsSearchedAndEmptyQueriesDoNotHighlightEverything() {
         val engine = TerminalEngine {}
         engine.resize(30, 4)

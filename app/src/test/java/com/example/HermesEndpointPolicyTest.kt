@@ -63,6 +63,26 @@ class HermesEndpointPolicyTest {
         }
     }
 
+    @Test fun modeGovernsBothProviderProtocolsAndKeepsCommandConfirmation() = runBlocking {
+        MockWebServer().use { server ->
+            for (native in listOf(true, false)) for (focused in listOf(true, false)) {
+                val config = ServerConfig(hermesBaseUrl = server.url("/v1").toString(), hermesModel = "test-model",
+                    hermesProvider = if (native) "claude" else "custom", hermesApiKey = "fixture-key",
+                    sshUser = "demo", sshHost = "lab.example.org", sshPassword = "fixture")
+                val response = if (native) """{"content":[{"type":"text","text":"OK"}]}""" else """{"choices":[{"message":{"content":"OK"}}]}"""
+                server.enqueue(MockResponse().setBody(response))
+                HermesApiClient().sendMessage("Bantu buat website", emptyList(), config, focused = focused).getOrThrow()
+                val body = org.json.JSONObject(server.takeRequest().body.readUtf8())
+                val system = if (native) body.getString("system") else body.getJSONArray("messages").getJSONObject(0).getString("content")
+                assertEquals(focused, system.contains("Server & Web only"))
+                assertEquals(!focused, system.contains("Topic policy: General"))
+                assertEquals(focused, system.contains("lab.example.org"))
+                assertTrue(system.contains("only after the user confirms"))
+                assertFalse(system.contains("fixture-key"))
+            }
+        }
+    }
+
     @Test fun responsePreferencesAndSelectedModelReachTheActualRequest() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody("{\"choices\":[{\"message\":{\"content\":\"Siap\"}}]}"))

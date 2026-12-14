@@ -9,6 +9,9 @@ import org.apache.sshd.server.command.Command;
 
 /** Test-only loopback shell: echoes input exactly and acknowledges CR. */
 public final class EchoShell implements Command {
+    private final String execReply;
+    public EchoShell() { this(null); }
+    public EchoShell(String reply) { execReply = reply; }
     private InputStream input;
     private OutputStream output;
     private ExitCallback callback;
@@ -24,6 +27,12 @@ public final class EchoShell implements Command {
     public void start(ChannelSession channel, Environment environment) {
         worker = new Thread(() -> {
             try {
+                if (execReply != null) {
+                    output.write(execReply.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    output.flush();
+                    callback.onExit(0);
+                    return;
+                }
                 output.write("ready> ".getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 output.flush();
                 int b;

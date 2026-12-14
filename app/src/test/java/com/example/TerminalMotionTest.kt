@@ -52,6 +52,59 @@ class TerminalMotionTest {
         }
     }
 
+    @Test fun selectionCancelsWithoutWritingClipboardAndDragPreservesGrabOffset() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val session = SshTerminalSession(coroutineScope = scope)
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("test", "unchanged"))
+        val changes = mutableListOf<Boolean>()
+        val view = TerminalView(context).apply {
+            this.session = session
+            onSelectionChanged = { changes.add(it) }
+            layout(0, 0, 720, 640)
+        }
+        val dp = view.resources.displayMetrics.density
+        val renderer = com.termux.view.TerminalRenderer((12 * context.resources.displayMetrics.scaledDensity + .5f).toInt(),
+            androidx.core.content.res.ResourcesCompat.getFont(context, R.font.jetbrains_mono)!!)
+        var down = 0L
+        fun touch(action: Int, x: Float, y: Float) {
+            val now = SystemClock.uptimeMillis()
+            if (action == MotionEvent.ACTION_DOWN) down = now
+            val event = MotionEvent.obtain(down, now, action, x, y, 0)
+            view.onTouchEvent(event)
+            event.recycle()
+        }
+        fun select() {
+            touch(MotionEvent.ACTION_DOWN, 18 * dp, 12 * dp)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(800, java.util.concurrent.TimeUnit.MILLISECONDS)
+            touch(MotionEvent.ACTION_UP, 18 * dp, 12 * dp)
+            assertTrue(view.hasSelection)
+        }
+        try {
+            session.engine.append("alpha beta".toByteArray())
+            select()
+            touch(MotionEvent.ACTION_DOWN, 400f, 300f)
+            touch(MotionEvent.ACTION_UP, 400f, 300f)
+            assertFalse(view.hasSelection)
+            select()
+            val back = android.view.KeyEvent.KEYCODE_BACK
+            assertTrue(view.onKeyDown(back, android.view.KeyEvent(0, back)))
+            assertEquals("unchanged", clipboard.primaryClip!!.getItemAt(0).text)
+            select()
+            val x = 11 * dp + 5 * renderer.fontWidth
+            val y = 12 * dp + renderer.fontLineSpacing
+            touch(MotionEvent.ACTION_DOWN, x, y)
+            touch(MotionEvent.ACTION_MOVE, x + 5 * renderer.fontWidth, y)
+            touch(MotionEvent.ACTION_UP, x + 5 * renderer.fontWidth, y)
+            view.copySelection()
+            assertEquals("alpha beta", clipboard.primaryClip!!.getItemAt(0).text)
+            assertEquals(listOf(true, false, true, false, true, false), changes)
+        } finally {
+            session.destroy(); scope.cancel()
+        }
+    }
+
     @Test fun keyboardResizeBurstKeepsOnlyTheFinalSizeAndPreservesOutput() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val session = SshTerminalSession(coroutineScope = scope)

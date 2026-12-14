@@ -1,5 +1,13 @@
 # Scroll, keyboard and navigation performance
 
+## 1.4 terminal preview
+
+The lock screen displays no host details. After unlock, a single background profile read supplies both the active configuration and the launcher. The launcher creates no terminal renderer. Files, Home, Hermes and Settings first enter composition when selected, and remain mounted to keep their state. The SSH owner is still application scoped.
+
+An active terminal uses the keyboard insets during layout. The terminal view redraws on output only while visible. Each output batch takes up to 64 chunks and stops at the first empty receive. Pinch gestures rebuild the renderer only on whole font size changes. Search waits briefly for typing to pause and computes each text prefix width incrementally. The floating selection menu leaves the canvas bounds unchanged.
+
+The local validation covers first visits and retained state, IME clearance with simulated insets, the connection launcher, session navigation, selection, palette resets, input and output, and loopback SSH. Actual device startup time, memory and frame rate require separate measurements on Android hardware. The compact preview uses the project's existing non-debuggable build without code or resource shrinking.
+
 ## Startup correction after device testing
 
 The user reports that the 4.7 MB shrunk APK immediately closes on their device. That artifact is withdrawn as the recommended build. The 69 passing JVM tests and DEX/signature checks did not verify startup of the shrunk APK on Android hardware. No device log is available, so the exact exception is not yet established.

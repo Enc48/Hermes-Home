@@ -33,6 +33,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Home
+import com.example.ui.home.HomeScreen
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Terminal
@@ -58,6 +60,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import com.example.data.model.ConnectionProfile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.Alignment
@@ -123,11 +128,13 @@ import com.example.ui.navigation.navigationContentPadding
 enum class AppTab(val title: String, val icon: ImageVector, val tag: String) {
     TERMINAL("Terminal", Icons.Default.Terminal, "tab_terminal"),
     FILES("Files", Icons.Default.FolderOpen, "tab_files"),
+    HOME("Home", Icons.Default.Home, "tab_home"),
     HERMES("Hermes", Icons.Default.Forum, "tab_hermes"),
     SETTINGS("Settings", Icons.Default.Settings, "tab_settings")
 }
 
 class MainActivity : androidx.appcompat.app.AppCompatActivity() {
+    internal var reviewUpdate by mutableStateOf(false)
     override fun onCreate(savedInstanceState: Bundle?) {
         val themeMode = getSharedPreferences("hermes_app_preferences", MODE_PRIVATE).getString("theme_mode", "system") ?: "system"
         delegate.localNightMode = when (themeMode) {
@@ -136,6 +143,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
             else -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
         }
         super.onCreate(savedInstanceState)
+        reviewUpdate = savedInstanceState == null && intent.action == com.example.data.update.UpdateStatus.ACTION
         val language = getSharedPreferences("hermes_app_preferences", MODE_PRIVATE).getString("app_language", "id") ?: "id"
         val wanted = androidx.core.os.LocaleListCompat.forLanguageTags(if (language == "system") "" else language)
         if (androidx.appcompat.app.AppCompatDelegate.getApplicationLocales() != wanted) androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(wanted)
@@ -161,6 +169,7 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
+        if (intent.action == com.example.data.update.UpdateStatus.ACTION) reviewUpdate = true
         setIntent(intent)
         com.example.data.transfer.TransferNavigation.accept(intent, this)
     }
@@ -208,7 +217,6 @@ fun TailHarnessApp(activity: androidx.fragment.app.FragmentActivity? = null) {
 @Composable
 fun VaultLockScreen(onUnlockRequested: () -> Unit) {
     val context = LocalContext.current
-    val config = remember { EncryptedStorage(context).loadConfig() }
     val dark = IsDarkAppearance
     DisposableEffect(context, dark) {
         val barStyle = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -243,7 +251,7 @@ fun VaultLockScreen(onUnlockRequested: () -> Unit) {
                 .padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Security, null, tint = TerminalGreen, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(if (config.isSshConfigured) config.sshHost else tr("Koneksi privat melalui Tailscale", "Private connection through Tailscale"), color = TextPrimary,
+                Text(tr("Profil koneksi terenkripsi", "Encrypted connection profiles"), color = TextPrimary,
                     fontSize = 15.sp, modifier = Modifier.weight(1f, fill = false), textAlign = TextAlign.Center)
             }
             Spacer(Modifier.height(32.dp))
@@ -280,18 +288,62 @@ fun MainContentScreen() {
     val preferencesStore = remember { com.example.data.preferences.AppPreferencesStore(context) }
     val preferences by preferencesStore.state.collectAsState()
     DisposableEffect(preferencesStore) { onDispose { preferencesStore.close() } }
-    var serverConfig by remember { mutableStateOf(encryptedStorage.loadConfig()) }
+    // Share the first vault read with the host picker. Never mount a fake, unconfigured
+    // workspace while migration or decryption is still running.
+    var profiles by remember { mutableStateOf<List<ConnectionProfile>?>(null) }
+    var profileRevision by remember { mutableStateOf(0) }
+    LaunchedEffect(encryptedStorage, profileRevision) {
+        profiles = withContext(Dispatchers.IO) { encryptedStorage.loadProfiles() }
+    }
+    val initial = profiles
+    if (initial == null) {
+        Box(Modifier.fillMaxSize().background(NavyDarkBackground), contentAlignment = Alignment.Center) {
+            Text(tr("Membuka profil…", "Opening profiles…"), color = TextSecondary)
+        }
+        return
+    }
+    var serverConfig by remember {
+        mutableStateOf((initial.find { it.id == encryptedStorage.getActiveProfileId() } ?: initial.first()).config)
+    }
 
     val terminalManager = remember { com.example.data.ssh.SshSessionHost.manager(context) }
-    val sftpManager = remember { SftpManager() }
-    DisposableEffect(sftpManager) { onDispose { sftpManager.close() } }
-    val hermesClient = remember { HermesApiClient() }
+    val hermesClient by remember { lazy { HermesApiClient() } }
     val hermesMessages = remember { mutableStateListOf<ChatMessage>() }
 
     var selectedTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(AppTab.TERMINAL) }
     val navigationAnimations = rememberNavigationAnimationsEnabled()
+    var commandToReview by remember { mutableStateOf<com.example.data.model.CustomSnippet?>(null) }
     val pageTransition = updateTransition(selectedTab, label = "main-tab-pages")
     var settingsSection by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("app") }
+    var settingsOrigin by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<AppTab?>(null) }
+    var settingsEntry by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("app") }
+    fun openSettingsDetail(section: String) {
+        settingsEntry = section
+        settingsOrigin = selectedTab
+        settingsSection = section
+        selectedTab = AppTab.SETTINGS
+    }
+    val hostActivity = context as? MainActivity
+    val reviewUpdate = hostActivity?.reviewUpdate == true
+    val updates = com.example.data.update.UpdateStatus
+    // Never cover a running terminal mid-command. Offer a new version once on unlock.
+    var offer by remember { mutableStateOf(updates.cached(context)?.takeIf { updates.unseen(context) }) }
+    LaunchedEffect(reviewUpdate) {
+        if (reviewUpdate) {
+            hostActivity?.reviewUpdate = false
+            offer = null
+            openSettingsDetail("updates")
+        }
+    }
+    offer?.takeUnless { reviewUpdate }?.let { release ->
+        fun dismiss() { updates.reviewed(context, release); offer = null }
+        AlertDialog(onDismissRequest = ::dismiss, shape = com.example.ui.components.PanelShape,
+            title = { Text(tr("Pembaruan tersedia", "Update available")) },
+            text = { Text(tr("Hermes Home ${release.tag} bisa diunduh langsung dari aplikasi.",
+                "Hermes Home ${release.tag} is ready to download in the app.")) },
+            confirmButton = { Button({ dismiss(); openSettingsDetail("updates") }) { Text(tr("Lihat pembaruan", "View update")) } },
+            dismissButton = { TextButton(::dismiss) { Text(tr("Nanti", "Later")) } })
+    }
     val transferDestination by com.example.data.transfer.TransferNavigation.destination.collectAsState()
     LaunchedEffect(transferDestination) { if (transferDestination != null) selectedTab = AppTab.FILES }
     val density = LocalDensity.current
@@ -300,6 +352,8 @@ fun MainContentScreen() {
         androidx.compose.runtime.derivedStateOf { imeInsets.getBottom(density) > 0 }
     }
     val terminalActive = selectedTab == AppTab.TERMINAL
+    var terminalExpanded by remember { mutableStateOf(false) }
+    var openTerminal by remember { mutableStateOf(0) }
     val darkAppearance = IsDarkAppearance
     var navigationHeight by remember { mutableStateOf(84.dp) }
     val activity = context as? androidx.activity.ComponentActivity
@@ -315,13 +369,19 @@ fun MainContentScreen() {
     }
 
     // Cross-Integration Handler: Execute CLI command from Hermes directly in Terminal
-    val handleExecuteInTerminal: (String) -> Unit = { command ->
+    val handleExecuteInTerminal: (String) -> Unit = send@{ command ->
         val active = terminalManager.ensureActiveSession()
+        openTerminal++
         selectedTab = AppTab.TERMINAL
+        if (active.isLocal) {
+            // Local commands always go through the editor. Never start a phone shell from Chat.
+            commandToReview = com.example.data.model.CustomSnippet(name = "Hermes", command = command)
+            return@send
+        }
         coroutineScope.launch {
             if (active.connectionState.value !is TerminalConnectionState.Connected) {
                 val target = active.lastConfig ?: serverConfig
-                if (target.isSshConfigured) active.connect(target) else active.startSandboxMode()
+                if (target.isSshConfigured) active.connect(target) else return@launch
             }
             val connected = withTimeoutOrNull(20_000) {
                 active.connectionState.first { it is TerminalConnectionState.Connected || it is TerminalConnectionState.Error }
@@ -333,40 +393,22 @@ fun MainContentScreen() {
         }
     }
 
-    // Cross-Integration Handler: Analyze file from SFTP with Hermes Agent
-    val handleAskHermesAboutFile: (String, String) -> Unit = { fileName, fileContent ->
-        val prompt = "Tolong periksa dan jelaskan berkas '$fileName' berikut:\n\n```\n$fileContent\n```\nJelaskan fungsinya dan beri rekomendasi konfigurasi atau optimasi jika ada."
-        val userMsg = ChatMessage(role = "user", content = prompt)
-        hermesMessages.add(userMsg)
+    // Keep the preview in memory until the user reviews the destination and presses Send.
+    var chatFile by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val handleAskHermesAboutFile: (String, String) -> Unit = { name, content ->
+        chatFile = name to content
         selectedTab = AppTab.HERMES
-        coroutineScope.launch {
-            val result = hermesClient.sendMessage(
-                userMessage = prompt,
-                history = hermesMessages.dropLast(1),
-                config = serverConfig,
-                useSandboxFallback = !serverConfig.isHermesConfigured,
-                responseInstructions = preferences.responseInstructions()
-            )
-            result.onSuccess { reply ->
-                hermesMessages.add(ChatMessage(role = "assistant", content = reply))
-            }.onFailure { err ->
-                hermesMessages.add(ChatMessage(
-                    role = "assistant",
-                    content = "Gagal memproses berkas: ${err.localizedMessage ?: "Unknown error"}",
-                    isError = true
-                ))
-            }
-        }
     }
 
     // If user is on another tab and at root navigation, Back button returns to Terminal tab before exiting app
-    BackHandler(enabled = selectedTab != AppTab.TERMINAL) {
+    BackHandler(enabled = selectedTab != AppTab.TERMINAL &&
+        (selectedTab != AppTab.SETTINGS || settingsSection == "app")) {
         selectedTab = AppTab.TERMINAL
     }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        containerColor = if (terminalActive) Color(0xff141729) else NavyDarkBackground,
+        containerColor = if (terminalActive) com.example.ui.terminal.ShellCanvas else NavyDarkBackground,
         contentWindowInsets = WindowInsets.statusBars
     ) { innerPadding ->
         Box(
@@ -375,42 +417,53 @@ fun MainContentScreen() {
                 .padding(innerPadding)
         ) {
             Box(Modifier.fillMaxSize()) {
+            if (rememberVisited(AppTab.HOME, selectedTab)) Box(Modifier.fillMaxSize()
+                .navigationPage(AppTab.HOME, pageTransition, navigationAnimations)
+                .navigationContentPadding(navigationHeight, WindowInsets.ime)) {
+                HomeScreen(terminalManager, serverConfig, encryptedStorage, selectedTab == AppTab.HOME,
+                    onSettings = { openSettingsDetail("connection") },
+                    onTerminal = { command -> commandToReview = command; openTerminal++; selectedTab = AppTab.TERMINAL })
+            }
             // Keep Terminal alive: SSH session, PTY buffer, and scroll NEVER disconnect on tab change
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .navigationPage(AppTab.TERMINAL, pageTransition, navigationAnimations)
-                    .background(Color(0xff141729))
-                    .navigationContentPadding(navigationHeight, WindowInsets.ime)
+                    .background(com.example.ui.terminal.ShellCanvas)
+                    .then(if (terminalExpanded) Modifier.windowInsetsPadding(WindowInsets.ime).navigationBarsPadding()
+                          else Modifier.navigationContentPadding(navigationHeight, WindowInsets.ime))
             ) {
                 TerminalScreen(
+                    savedProfiles = initial,
+                    onExpanded = { terminalExpanded = it },
+                    openRequest = openTerminal,
+                    onOpenFiles = { selectedTab = AppTab.FILES },
                     terminalManager = terminalManager,
                     serverConfig = serverConfig,
                     encryptedStorage = encryptedStorage,
                     preferences = preferences,
                     onPreferencesChange = preferencesStore::update,
-                    onOpenSettings = { settingsSection = "app"; selectedTab = AppTab.SETTINGS },
+                    onOpenConnections = { openSettingsDetail(if (serverConfig.isSshConfigured) "add_host" else "ssh") },
+                    commandToReview = commandToReview,
+                    onCommandOpened = { commandToReview = null },
                     isTabActive = terminalActive
                 )
             }
 
-            // Keep Files alive: Directory location and loaded lists NEVER reset on tab change
-            Box(
+            if (rememberVisited(AppTab.FILES, selectedTab)) Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .navigationPage(AppTab.FILES, pageTransition, navigationAnimations)
                     .background(NavyDarkBackground)
                     .windowInsetsPadding(WindowInsets.ime)
             ) {
+                val sftpManager = remember { SftpManager() }
+                DisposableEffect(sftpManager) { onDispose { sftpManager.close() } }
                 FilesScreen(
                     sftpManager = sftpManager,
                     serverConfig = serverConfig,
                     onAskHermesAboutFile = handleAskHermesAboutFile,
-                    onOpenSettings = {
-                        settingsSection = "connection"
-                        selectedTab = AppTab.SETTINGS
-                        serverConfig = encryptedStorage.loadConfig()
-                    },
+                    onOpenSettings = { openSettingsDetail("ssh") },
                     isTabActive = (selectedTab == AppTab.FILES),
                     preferencesStore = preferencesStore,
                     bottomOverlayInset = if (keyboardVisible) 0.dp else navigationHeight,
@@ -426,8 +479,7 @@ fun MainContentScreen() {
                 )
             }
 
-            // Keep Hermes Chat alive: Conversation history and user inputs NEVER reset on tab change
-            Box(
+            if (rememberVisited(AppTab.HERMES, selectedTab)) Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .navigationPage(AppTab.HERMES, pageTransition, navigationAnimations)
@@ -441,18 +493,21 @@ fun MainContentScreen() {
                     encryptedStorage = encryptedStorage,
                     onConfigUpdated = { updatedConfig ->
                         serverConfig = updatedConfig
+                        profileRevision++
                     },
                     onExecuteInTerminal = handleExecuteInTerminal,
                     messages = hermesMessages,
+                    attachment = chatFile,
+                    onRemoveAttachment = { chatFile = null },
+                    isTabActive = selectedTab == AppTab.HERMES,
                     preferences = preferences,
-                    onOpenSettings = { settingsSection = "app"; selectedTab = AppTab.SETTINGS },
-                    onOpenConnectionSettings = { settingsSection = "connection"; selectedTab = AppTab.SETTINGS },
+                    onOpenSettings = { openSettingsDetail("chat") },
+                    onOpenConnectionSettings = { openSettingsDetail("provider") },
                     onPreferencesUpdated = preferencesStore::update
                 )
             }
 
-            // Keep Settings alive: Form values and test outcomes stay intact
-            Box(
+            if (rememberVisited(AppTab.SETTINGS, selectedTab)) Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .navigationPage(AppTab.SETTINGS, pageTransition, navigationAnimations)
@@ -465,17 +520,27 @@ fun MainContentScreen() {
                     preferencesStore = preferencesStore,
                     bottomOverlayInset = if (keyboardVisible) 0.dp else navigationHeight,
                     section = settingsSection,
+                    isTabActive = selectedTab == AppTab.SETTINGS,
                     onSectionChange = { settingsSection = it },
+                    sectionEntry = settingsEntry,
+                    onExitDetail = settingsOrigin?.let { origin ->
+                        { selectedTab = origin; settingsOrigin = null; settingsSection = "app" }
+                    },
                     externalConfig = serverConfig,
                     onConfigUpdated = { updatedConfig ->
                         serverConfig = updatedConfig
+                        profileRevision++
                     }
                 )
             }
             }
-            if (!keyboardVisible) TailHarnessBottomNav(
+            if (!keyboardVisible && !(terminalActive && terminalExpanded)) TailHarnessBottomNav(
                 selectedTab = selectedTab,
-                onTabSelected = { selectedTab = it },
+                onTabSelected = {
+                    settingsOrigin = null
+                    if (it == AppTab.SETTINGS) settingsSection = "app"
+                    selectedTab = it
+                },
                 animationsEnabled = navigationAnimations,
                 modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { size ->
                     navigationHeight = with(density) { size.height.toDp() }
@@ -483,6 +548,14 @@ fun MainContentScreen() {
             )
         }
     }
+}
+
+// Defer each page until its first visit, then keep its view state and running work.
+@Composable
+internal fun rememberVisited(page: AppTab, selected: AppTab): Boolean {
+    var visited by remember(page) { mutableStateOf(false) }
+    if (!visited && page == selected) androidx.compose.runtime.SideEffect { visited = true }
+    return visited || page == selected
 }
 
 @Composable

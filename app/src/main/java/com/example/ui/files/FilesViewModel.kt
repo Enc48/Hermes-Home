@@ -57,6 +57,10 @@ data class FilesUiState(
     val imagePreview: ImagePreview? = null
 )
 
+// A model or provider change must not switch the SFTP working directory.
+internal fun ServerConfig.sftpTarget() = ServerConfig(sshHost = sshHost, sshPort = sshPort,
+    sshUser = sshUser, sshPassword = sshPassword)
+
 class FilesViewModel(
     private val sftpManager: SftpManager
 ) : ViewModel() {
@@ -112,7 +116,8 @@ class FilesViewModel(
     }
 
     fun navigateTo(path: String, config: ServerConfig) {
-        _uiState.update { it.copy(currentPath = path, searchQuery = "") }
+        closeImagePreview()
+        _uiState.update { it.copy(currentPath = path, searchQuery = "", viewingFileContent = null) }
         loadFiles(path, config)
     }
 
@@ -134,10 +139,12 @@ class FilesViewModel(
 
     fun loadFiles(path: String = _uiState.value.currentPath, config: ServerConfig) {
         if (path != _uiState.value.currentPath) return
-        val profileChanged = lastConfig != null && lastConfig != config
+        val profileChanged = lastConfig != null && lastConfig?.sftpTarget() != config.sftpTarget()
         lastConfig = config
         if (profileChanged) {
-            _uiState.update { it.copy(currentPath = "", searchQuery = "") }
+            directorySnapshot = null
+            closeImagePreview()
+            _uiState.update { it.copy(currentPath = "", searchQuery = "", viewingFileContent = null) }
         }
         listingJob?.cancel()
         val generation = ++listingGeneration
@@ -198,7 +205,7 @@ class FilesViewModel(
     }
 
     private fun refreshAfterMutation(path: String, config: ServerConfig) {
-        if (lastConfig == config) {
+        if (lastConfig?.sftpTarget() == config.sftpTarget()) {
             directorySnapshot = null
             if (_uiState.value.currentPath == path) loadFiles(path, config)
         }
@@ -335,14 +342,16 @@ class FilesViewModel(
             }
             return
         }
-        _uiState.update { it.copy(isLoading = true) }
-        viewModelScope.launch(Dispatchers.IO) {
+        val generation = previewGeneration
+        _uiState.update { it.copy(isLoading = true, viewingFileContent = null) }
+        previewJob = viewModelScope.launch(Dispatchers.IO) {
             val result = sftpManager.readFileContent(
                 remotePath = item.path,
                 config = config,
                 useSandbox = !config.isSshConfigured
             )
             withContext(Dispatchers.Main) {
+                if (generation != previewGeneration) return@withContext
                 _uiState.update { it.copy(isLoading = false) }
                 if (result.isSuccess) {
                     val content = result.getOrNull() ?: ""
