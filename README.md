@@ -1,265 +1,118 @@
-<div align="center">
-
-<img src="image/readme-banner.png" alt="Hermes Home: SSH terminal, SFTP files, and AI chat on Android" width="100%" />
-
-# Hermes Home
-
-**Your homeserver, in your pocket.**
-
-An Android app for an on-device shell, interactive SSH, SFTP file management, and chat with the AI provider or server you choose.
-
-[![Source version](https://img.shields.io/badge/source-1.4.0-2563EB)](CHANGELOG.md) [![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white)](#requirements) [![License](https://img.shields.io/badge/license-GPL--3.0--only-2563EB)](LICENSE)
-
-[Download a signed beta](https://github.com/knxxy205/Hermes-Home/releases) · [Website](https://knxxy205.github.io/hermes-home-website/) · [Setup](#setup) · [Updating](#updating-an-existing-installation) · [Report a bug](https://github.com/knxxy205/Hermes-Home/issues)
-
-</div>
-
-> [!IMPORTANT]
-> Use the signed APK from GitHub Releases, not a development Preview, to update a previous beta. Screenshots show the previous interface. Avoid `1.3.0-beta.1`, which has a known startup crash.
-
-## What Hermes Home does
-
-Hermes Home brings five tabs together: Terminal, Files, Home, Hermes, and Settings. Connect to an existing server over LAN or a private network such as Tailscale, browse its files, and ask a configured model to explain commands or file contents. The app does not include a hosted server, an AI subscription, or a VPN service.
-
-The updated interface includes light, dark, and system themes, Indonesian and English language choices, floating bottom navigation, and separate settings for app preferences and connections. Terminal sessions and chat drafts stay available when switching tabs.
-
-## Screenshots
-
 <p align="center">
-  <img src="image/mockup-login.png" alt="Hermes Home manual unlock screen in the light theme" width="30%" />
-  <img src="image/mockup-terminal.png" alt="Dark terminal with session, search, paste, and keyboard controls" width="30%" />
-  <img src="image/mockup-files.png" alt="Files tab before connecting to an SFTP server" width="30%" />
-</p>
-<p align="center"><em>Unlock, Terminal, and Files. Disconnected screens do not represent a live server session.</em></p>
-
-<p align="center">
-  <img src="image/mockup-chat.png" alt="Hermes chat with the model button, history, and message composer" width="30%" />
-  <img src="image/mockup-settings.png" alt="Application settings for theme, language, terminal font, and extra keys" width="30%" />
-  <img src="image/mockup-connection.png" alt="Connection profiles and SSH settings with example values" width="30%" />
-</p>
-<p align="center"><em>Chat, application preferences, and connection profiles. Connection screenshots use example values.</em></p>
-
-## Home
-
-- Connect a Linux host or select an existing SSH session in Terminal. The middle tab samples CPU activity over one second, memory usage (`MemTotal − MemAvailable`), the root filesystem and uptime. A dash means unavailable, not zero.
-- Monitoring uses a separate read-only exec channel over the active connection while Home is visible. It waits ten seconds between samples. No server agent is required. Restricted SSH accounts or missing Linux utilities may prevent collection. Choose an SSH tab to see server metrics while a device shell is open.
-- Tap the arrow on the CPU card to return to the active terminal. RAM, disk and uptime open their respective details. The Docker card shows the active count; tap it to see every container by name, image and state, including stopped containers. Home checks Docker every 30 seconds while visible using the existing SSH account. If Docker access is unavailable, the Linux metrics continue separately.
-- Add a named HTTP(S) port for the displayed server to launch it in a browser. Shortcuts are local to that SSH host, port and username. Review saved commands in Terminal before inserting them.
-
-## Terminal
-
-- Open up to **five terminal sessions**. Choose a saved server or **Terminal HP** (**Device terminal**), rename a session, switch sessions, disconnect, or close one independently.
-- The application owns both local and SSH sessions. A foreground service keeps an active connection visible in Android while the app remains running. Removing the app task ends that service; network changes, server behavior, force-stop, and Android power restrictions can interrupt connections.
-- Confirm the SSH host-key fingerprint on first connection. The app compares subsequent connections with the trusted key and asks you to review changes.
-- Working sessions hide the main navigation. Tap the output to type, swipe the shortcut strip for modifiers and arrows, and tap the active tab to manage sessions. The back arrow restores navigation without closing SSH. Use **+** for another connection or **×** to confirm closing the current session.
-- Tap the grid to switch between editing keys, saved commands, history and appearance. The keyboard icon returns to typing. History sends previous and next to the current shell. Recent commands includes shortcuts inserted from Home or Terminal and common commands recognized in the session’s recent output. Tap an entry to review it. The list stays with its session when switching tabs.
-- The Terminal settings icon opens preferences in place. Use Files or the active host’s menu for SFTP. Back from SSH or provider settings opened in Server profiles returns to that profile list. Shortcuts from other tabs return to the tab that opened them.
-- Choose a terminal font, size and one of six terminal palettes. The preview changes the actual session and keeps the app theme separate.
-- Review multiline pastes before sending them. Enable paste preview for single-line text too.
-- Long-press a word and drag either handle. Copy, Paste and Select all appear next to the selection. Tap outside or press Back/Escape to cancel without changing the clipboard.
-- Search the current screen and scrollback, move between matches, and refresh the search after more output arrives.
-- Browse history with pixel scrolling and return to the latest output. Each session retains its own viewport.
-- Pick JetBrains Mono or Fira Code, adjust text size from **10 to 24 sp**, or pinch to resize. Extra keys and keeping the screen awake are optional.
-- Save, search, edit, and remove reusable commands. Review commands before inserting or sending them.
-- Choose **Terminal HP** to open an interactive `/system/bin/sh` on this device without SSH. Try `pwd`, `ls -la` or `uname -a`. Each tab has its own shell and starts in the same persistent `files/home` directory. Type `exit` to end the shell or close the tab. Removing the app task ends active sessions.
-- The shell runs with the app’s Android UID and permissions, without root. It can read or change other app-owned files. Only run commands you trust. Available tools vary by Android build. Termux packages and `pkg` are not bundled.
-
-SSH login currently uses a username and password. Public-key authentication is not exposed in the app's connection settings.
-
-## Files over SFTP
-
-### Browse and organize
-
-- Open remote folders using full-width rows, breadcrumbs, or a manually entered path.
-- The sort icon next to search switches between name, modification time, and size, and controls hidden files. Use **+** to create a folder or file or refresh the listing. Changing the AI model does not reset your current directory.
-- Create files and folders, rename items, preview supported files, and delete files or empty folders.
-- Select several items for supported batch operations. Delete confirmation includes the target paths, and the result distinguishes successful and failed operations.
-- Inspect names, paths, extensions, size, permissions, and modification times through file information.
-
-### Find files
-
-Search recursively inside the current folder. Results show their remote paths and appear progressively. Cancel an active search to return to the last successful directory listing; Refresh fetches the current server state.
-
-Search does not follow directory symlinks. It stops at 5,000 results, 10,000 scanned folders, 64 levels, or a 20-second scanning budget. A blocked network call can extend that budget to its connection timeout. Partial results and unreadable directories are labeled.
-
-### Upload and download
-
-- Choose one or more local files and upload them with background work. Each batch records its destination and connection profile so changing folders does not silently redirect the upload.
-- Review destination conflicts before replacing files. The upload flow retains selected sources for background work and retries when available.
-- Follow upload progress and results in notifications or transfer history. History records each file's destination, byte count, state, and error.
-- Cancel a batch or retry unfinished files while retaining successful entries. If source access is unavailable, the app offers reselection.
-- Open a batch from its notification after normal app unlock, or navigate to its destination with the original profile.
-- Download files to a folder selected with Android's folder picker. Existing local filenames are preserved by numbering new copies.
-
-Folder downloads are not supported. Downloads require the app process to stay alive and do not automatically resume after it is killed. Upload retry restarts unfinished files; it is not a guarantee of byte-level transfer resume.
-
-## Hermes chat
-
-### Chat mode
-
-Use **⋮ → Server & Web** (default) for infrastructure, networking and building or deploying websites. Choose **General** for other topics. The same choice is available in Chat settings and applies to the next request across chats. It changes model instructions, not the provider or the current conversation. It is not a hard content filter. Start a new chat to avoid sending earlier conversation context. Command confirmation applies in both modes.
-
-### Attachments and replies in 1.4
-
-Tap **+** in the composer to choose **Photo**, **Text file** or **Chat commands**. Select one attachment, tap its card to review it and check the destination. Removing the attachment keeps your draft. Tap **Send** to share it with the selected AI endpoint.
-
-- **Photo** accepts an image up to 25 MB. Hermes sends a JPEG with a longest side of up to 1600 pixels. Use an endpoint and model that accept images. To ask the model to inspect the pixels again later, attach the image again.
-- **Text file** reads up to 512 KB of nonempty UTF-8 text, including `.md` and `.txt`. The file name and text become part of the message and encrypted chat history. The model's context limit may be smaller. Check for private data before sending.
-- **Reply** beside a message adds a quote. Tap the quote to jump back or remove it to keep just your draft. The request can include up to 4,000 characters from the selected message even when it is outside the ten most recent messages.
-- New answers appear progressively after the provider responds. Copy and command controls appear when the answer is complete. Saved answers open immediately.
-
-### Providers and models
-
-Choose a provider in **Settings > Server profiles > Provider & model**:
-
-| Provider | Connection |
-| --- | --- |
-| 9router / custom server | Your OpenAI-compatible API base URL; an API key is optional if the server permits it. |
-| Google Gemini | Google's OpenAI-compatible endpoint with your API key. |
-| OpenAI | OpenAI's chat-completions API with your API key. |
-| Claude (Anthropic) | Anthropic's native Messages API with your API key. |
-| OpenRouter | OpenRouter's chat-completions API with your API key. |
-
-The app remembers saved URL, key, and model settings for each provider. Provider accounts, credits, model permissions, and service availability are your responsibility. Connection checks send a short model request and can consume provider quota.
-
-Tap the chat title or the controls icon in the empty composer, use `/model`, or open connection settings to pick a model. Search the server's catalog, see the current model first, and select a returned model ID. The picker uses a fixed window so scrolling a long list does not drag the whole panel. If catalog discovery is unavailable, you can enter the model ID manually in connection settings.
-
-<p align="center">
-  <img src="image/mockup-provider-menu.png" alt="AI provider menu listing custom server, Gemini, OpenAI, Claude, and OpenRouter" width="38%" />
-  <img src="image/mockup-provider.png" alt="AI configuration with base URL, model, API key, model picker, and connection check" width="38%" />
+  <img src="image/v1.4/cover.png" width="100%" alt="Hermes Home — Your homeserver, in your pocket. Android screens showing Linux metrics and an AI conversation about disk space." />
 </p>
 
-### Conversations and commands
-
-- Tap a suggested question to edit it first. Use the history icon to filter saved conversations by title, the compose icon to start a new chat, and the overflow menu to open chat settings or clear the conversation. Clearing (including `/clear`) and deleting a session both require confirmation.
-- Read replies with headings, lists, tables, inline code, and fenced code blocks. Code blocks preserve indentation, scroll horizontally, and have a code-copy action.
-- In a text preview, **Ask Hermes** attaches its contents to a draft. Check the destination, edit the question or remove the attachment before sending. After sending, these contents are part of the conversation.
-- Review a suggested shell command before running it on the configured server or opening it in the interactive terminal. The app shows the target and requires confirmation. With a device tab selected, the command opens in an editable draft. Review each line before inserting it. Multiline pastes may execute immediately. Server commands require SSH and never fall back to the phone.
-- Set chat text size from **12 to 22 sp**, show message timestamps, choose whether Enter sends, select an answer style, or add up to 2,000 characters of response instructions.
-
-| Command | Behavior |
-| --- | --- |
-| `/model` | Open the model picker. `/models` is an alias. |
-| `/model name` | Open the picker with a search filter. |
-| `/effort` | Show the saved effort and available commands. |
-| `/effort low`, `/effort medium`, `/effort high` | Save the requested reasoning effort for subsequent chat messages. |
-| `/effort default` | Remove the override and follow the model's default. |
-| `/history` | Open saved conversations. `/sesi` is an alias. |
-| `/status` | Show the selected profile, model, saved effort, and configuration status. This is not a live server-health check. |
-| `/profile` | List saved connection profiles for switching. `/profiles` is an alias. |
-| `/clear` | Clear the active chat. `/reset` is an alias. |
-| `/help` | Show command help. `/start` is an alias. |
-
-Reasoning effort defaults to **unset**. The app sends a provider-specific field only for recognized model families: `reasoning_effort` for OpenAI and Gemini, `reasoning.effort` for OpenRouter, and `output_config.effort` for Claude. It omits effort for unknown models and custom endpoints, including custom routers whose forwarding behavior is not established. Saving High does not force an unsupported model to use it; individual model/API restrictions can still reject a request. Effort is separate from the concise/step-by-step/detailed answer-style setting.
-
-The app sends the current message with up to ten eligible preceding messages. A saved conversation can contain more history than the context included in each request. Reply quality and any tools offered by a server-side agent depend on that backend.
-
-## Appearance, profiles, and app lock
-
-- Choose **Light**, **Dark**, or **System** theme. The terminal defaults to the dark Hermes palette and has its own appearance controls.
-- Choose **Indonesian**, **English**, or the system language. Existing chat messages, filenames, code, and server output are not translated.
-- Switch between saved connection profiles, such as home LAN and Tailscale. Each profile stores the server configuration.
-- Export and import password-protected connection-profile backups. These exports contain connection credentials; protect the file and its password. They do not transfer chat history between separate app packages.
-- Unlock explicitly using biometrics or the device credential when supported. An installed app lock does not replace Android device security or server authentication.
-- Open **Settings > Privacy & app** to read the offline privacy, security, and licensing documents or reset application preferences. Resetting preferences keeps server profiles and chat history.
-- Choose a theme, language, provider, or response style from a bottom sheet. A check marks the current option. Appearance, Terminal, and chat preferences apply immediately. Profile, SSH, and provider forms have a single Save action in the header. Switching profiles also saves the previous profile's draft.
-
-The floating navigation keeps Terminal, Files, Home, Hermes, and Settings accessible. The app requests the highest supported display refresh rate at the current resolution, including 120 Hz where available. Android, battery settings, and the hardware determine the actual refresh rate; this is not a measured 120 FPS claim.
-
 <p align="center">
-  <img src="image/mockup-login.png" alt="Manual unlock in the light theme" width="30%" />
-  <img src="image/mockup-login-dark.png" alt="Manual unlock in the dark theme" width="30%" />
+  <strong>English</strong> · <a href="README.id.md">Bahasa Indonesia</a>
 </p>
 
-## Requirements
+<p align="center">
+  Check your Linux server, open an SSH session, and move files from Android.<br />
+  Use the phone’s own shell offline, or connect an AI provider when you need a second opinion.
+</p>
 
-- Android **7.0 (API 24)** or later.
-- An SSH server for remote sessions, with SFTP enabled for file management. The device terminal works offline.
-- Network access from the phone to that server, using LAN or a private network such as Tailscale. Install and configure any VPN separately.
-- Optional: an AI provider account/key or your own compatible endpoint for chat. Chat does not require SSH to be configured.
+<p align="center">
+  <a href="https://github.com/knxxy205/Hermes-Home/releases/download/v1.4.0-beta.1/Hermes-Home-v1.4.0-beta.1.apk"><img src="image/v1.4/download.png" width="200" alt="Download the signed Hermes Home v1.4.0-beta.1 APK" /></a><br />
+  <sub><a href="https://github.com/knxxy205/Hermes-Home/releases/tag/v1.4.0-beta.1">v1.4.0-beta.1 · Release notes &amp; checksum</a>　·　Android 7.0+　·　<a href="LICENSE">GPL-3.0-only</a></sub>
+</p>
 
-Use HTTPS for public AI endpoints. Plain HTTP is restricted to local/private destinations, including redirects and their resolved network addresses.
+<p align="center">
+  <a href="#quick-start">Quick start</a>　·　<a href="docs/user-guide.md">User guide</a>　·　<a href="CHANGELOG.md">Changelog</a>　·　<a href="https://knxxy205.github.io/hermes-home-website/">Website</a>　·　<a href="https://github.com/knxxy205/Hermes-Home/issues">Report a bug</a>
+</p>
 
-## Setup
+## What’s new in 1.4
 
-1. Download a signed APK from [GitHub Releases](https://github.com/knxxy205/Hermes-Home/releases) and install it. Android may ask you to permit installation from your browser or file manager.
-2. Unlock Hermes Home using the app's unlock button and Android authentication.
-3. Open **Settings > Server profiles**. Add or select a profile. Under **SSH connection**, enter the host, port, username, and password. The example addresses in screenshots are not a shared service.
-4. Save the profile and connect from Terminal or Files. Compare the SSH host-key fingerprint with a trusted source before accepting it; investigate an unexpected change.
-5. For chat, open **Settings > Server profiles > Provider & model**, choose a provider, save its base URL/API key/model, and select a text-chat model. Use the AI connection check to verify a reply.
-6. Open **Settings** to choose language, theme, terminal controls, or chat preferences.
+<p align="center">
+  <img src="image/v1.4/home.png" width="30%" alt="Home showing CPU, RAM, disk usage, uptime and Docker container count" />
+  &nbsp;
+  <img src="image/v1.4/terminal.png" width="30%" alt="Interactive Android shell with arrow keys, modifiers and function keys" />
+  &nbsp;
+  <img src="image/v1.4/files.png" width="28.7%" alt="SFTP folder with breadcrumbs, search, files and an upload action" />
+</p>
+
+| Open | What you can do |
+| :--- | :--- |
+| [**Home**](docs/user-guide.md#home) | Check CPU, RAM, storage and uptime over SSH. See which Docker containers stopped, inspect their images, or open a saved web service. No monitoring agent required. |
+| [**Terminal**](docs/user-guide.md#terminal) | Keep up to five SSH and on-device sessions open. Search scrollback, copy a selection, review multiline pastes and reuse saved commands. |
+| [**Files**](docs/user-guide.md#files-over-sftp) | Search remote folders, preview files, queue SFTP uploads and retry unfinished transfers. Send a text preview to a chat draft without sharing it yet. |
+| [**Hermes**](docs/user-guide.md#hermes-chat) | Attach a photo or Markdown file, quote an older message and copy code. Switch between **Server & Web** and **General** without losing your draft. |
+| [**Settings**](docs/user-guide.md#appearance-profiles-and-app-lock) | Switch profiles, back up connections, choose English or Indonesian, follow the system theme and turn on update notifications. |
+
+<details>
+<summary><strong>More screens · New connection, chat and settings</strong></summary>
+
+<p align="center">
+  <img src="image/v1.4/connect.png" width="30%" alt="New connection dialog with separate SSH and local shell options" />
+  &nbsp;
+  <img src="image/v1.4/chat.png" width="28.7%" alt="A disk-space question with a command to review before running" />
+  &nbsp;
+  <img src="image/v1.4/settings.png" width="30%" alt="Server profiles, appearance, language, privacy and updates in Settings" />
+</p>
+
+</details>
+
+<sub>These are 1.4 test renders in Indonesian, with sample hosts, metrics, files and conversations. Tap a screen to enlarge it.</sub>
+
+## Quick start
+
+Install the signed APK from [GitHub Releases](https://github.com/knxxy205/Hermes-Home/releases/latest) and unlock the app. Pick the part you want to use first:
+
+- **Try it offline.** Choose **Device terminal** (*Terminal HP*) in **Terminal**. If a session is already open, tap **+** first. Run `pwd` to see your local working directory. This is Android’s `/system/bin/sh`, without root or a bundled package manager. It runs with the app’s permissions, so only enter commands you trust.
+- **Connect a server.** Go to **Settings → Server profiles → SSH connection**. Save your host, port, username and password. Connect from Terminal and verify the host-key fingerprint against a trusted source. Home uses the active SSH session. Files requires SFTP.
+- **Ask Hermes.** Open **Settings → Server profiles → Provider & model**. Choose your endpoint and model. Chat works independently of SSH. In **⋮**, choose **Server & Web** for infrastructure and web development or **General** for other topics. The mode steers the model; it is not a hard filter.
+
+Your phone needs a route to the server, such as LAN or a separately configured VPN like Tailscale. Hermes Home does not provide a server, VPN or AI subscription.
+
+### From a file to a question
+
+Open a text file in **Files → Ask Hermes**. Check the draft and destination, remove anything private, then tap **Send**. For example, attach a redacted `compose.yaml` and ask *“Which services need this volume, and what would happen if it went offline?”* Suggested server commands require confirmation. Phone commands open in an editor first.
+
+| Chat input | What gets sent |
+| :--- | :--- |
+| Photo | One photo up to 25 MB, re-encoded as JPEG up to 1,600 px on its longest side. Requires an image-capable model. |
+| Text or Markdown | Up to 512 KB of UTF-8 text, including the filename. Text stays in encrypted chat history. |
+| Reply | A quote of up to 4,000 characters, even from outside the ten most recent messages. |
+
+**Providers:** OpenAI, Gemini, Claude, OpenRouter, 9router and custom OpenAI-compatible endpoints. [Model selection and chat commands →](docs/user-guide.md#providers-and-models)
 
 ## Updating an existing installation
 
-On 1.4.0 and later open **Settings → App updates → Check for updates**. To get notified of new versions, enable **Automatic checks** and allow notifications. Android schedules these checks roughly every 12 hours when online. Only version metadata is fetched automatically. Tap **Download update**, allow installs from this app if Android requests it, then tap **Install** and confirm in the system installer. The app checks the SHA-256 digest, package, version, minimum Android version and signing identity before handing off the APK. Save terminal work first: updating may stop running sessions.
+**Coming from 1.3.x?** Install the signed 1.4 APK once over your existing GitHub beta. Keep the old app installed and keep its data. **Preview** is a separate app and does not share profiles or chats with the release.
 
-Versions before 1.4.0 need one manual install of the signed 1.4.0 beta from Releases to get the updater. Preview and regular releases are separate channels; a normal release is not a Preview update.
+1. Open **Settings → App updates → Check for updates**.
+2. For notifications, enable **Automatic checks** and allow notifications. Android schedules a version check roughly every 12 hours while online. It does not download APKs in the background.
+3. Save any terminal work. Tap **Download update**, allow installation from this app if prompted, then tap **Install** and confirm with Android.
 
-Install the next correctly signed release APK **over the existing GitHub app**. Keep the old app installed and do not clear its data. Android can retain its profiles, local preferences, and conversation history when an update uses the same application ID and signing identity.
-
-| Build | Package | Intended use |
-| --- | --- | --- |
-| Signed GitHub release | `com.aistudio.homeserver.thns` | Updates the existing GitHub beta when signed with its original key. The 1.4.0 source uses version code 7, following 1.3.2 (6). |
-| Local debug/compact preview | `com.aistudio.homeserver.thns.preview` | Installs alongside the release for testing. It does not update or share private data with the main app. |
-
-Two launcher icons mean both packages are installed. Updating the main app does not automatically merge data created in the preview. Export/import connection profiles if needed, and verify the main app before removing a preview. If Android reports a signature conflict, do not uninstall the existing app to bypass it; obtain the candidate signed with the original release identity.
-
-Before a wider rollout, test an update from 1.3.2 without uninstalling and confirm saved profiles, chat history, unlock, SSH, SFTP, and uploads. See [update compatibility](docs/update-compatibility.md) and [release build instructions](docs/release-build.md).
-
-## Build and test
-
-Use **Java 17**, **Gradle 9.3.1**, **Android SDK 36.1**, **NDK 28.2.13676358** and **CMake 3.22.1**. JVM tests use a **Java 21 toolchain**; install one or allow the configured Gradle toolchain resolver to obtain it. Runtime code targets Java 11.
-
-```sh
-# Development build, installed as Hermes Home Preview
-gradle :app:assembleDebug
-
-# JVM regressions and compilation/packaging of device tests
-gradle :app:testDebugUnitTest :app:assembleDebugAndroidTest
-
-# Release lint and release build
-gradle :app:lintRelease :app:assembleRelease
-```
-
-| Output | Location |
-| --- | --- |
-| Debug preview APK | `app/build/outputs/apk/debug/app-debug.apk` |
-| Compact preview APK | `app/build/outputs/apk/compact/app-compact.apk` |
-| Unsigned release, without signing configuration | `app/build/outputs/apk/release/app-release-unsigned.apk` |
-| Signed release, with signing configuration | `app/build/outputs/apk/release/app-release.apk` |
-
-The compact preview is non-debuggable but still uses the preview package and development signing identity. Code/resource shrinking are disabled for both compact and release after startup regressions in shrunk builds. Unsigned APKs are verification artifacts and cannot serve as installable updates.
-
-GitHub's verification workflow runs tests/lint and produces a development APK. The separate signed-beta workflow verifies the release package and original certificate, uploads a review artifact, and runs Android startup/authentication checks before optional publication. Publishing defaults to off. Follow [release signing instructions](docs/release-build.md); do not commit a keystore or its passwords.
-
-## Validation and beta limitations
-
-The previous 1.3.2 UI/picker changes passed **73 JVM tests**, including SSH/SFTP fixtures, model request formatting, preference persistence, terminal motion, picker boundary scrolling in both themes, and navigation margin rendering. Android-test APK assembly and the unsigned 1.3.2 release assembly also passed. Device-test assembly is not a device-test execution. See [picker verification](docs/model-picker-fix.md) and [performance changes](docs/performance.md) for scope.
-
-- A signed 1.4.0 build still needs retained-data upgrade and physical phone checks. Preview builds cannot verify that upgrade path.
-- Physical 120 Hz timing, keyboard animation, and frame rates have not been measured here.
-- Transfers and terminal connections remain subject to network, server, Android lifecycle, and battery restrictions.
-- File downloads do not resume after process death; folder downloads and nonempty-folder deletion are not supported.
-- The model catalog can include models unsuitable for text chat. Select a text-capable model that your provider account permits.
-- Custom OpenAI-compatible servers vary in supported endpoints, fields, and response formats. Effort overrides are omitted for custom servers.
-- Terminal search operates on rendered rows, with up to 1,000 matches.
-
-For testing details, see the [Files beta guide](docs/files-beta-testing.md), [terminal/chat interactions](docs/terminal-chat-ux.md), and [release verification history](docs/release-readiness.md).
+Hermes Home verifies the file size, SHA-256, package, version, Android compatibility and signing identity. If the signature differs, **do not uninstall to bypass the warning**. [Update compatibility →](docs/update-compatibility.md)
 
 ## Security and privacy
 
-SSH passwords, provider API keys, saved chat sessions, and transfer-history contents are stored locally using the app's encrypted vault/journal. AES-GCM keys are held by Android Keystore. App appearance preferences use a separate local preferences store.
+SSH credentials, API keys and saved chats use local AES-GCM encryption backed by Android Keystore. Profile exports contain credentials. Protect both the backup file and its password.
 
-SSH host-key verification protects the selected connection only when you verify fingerprints and investigate changes. Android cloud backup/device transfer exclude the app's preferences. Password-protected profile exports include credentials and need their own secure handling.
+Messages and attachments go to your configured AI endpoint. A router may forward them to another provider. Check the destination before sending. Do not post credentials, private addresses or unredacted logs in public issues.
 
-Chat messages, selected file contents, and connection requests go to the endpoints you configure. A custom router can forward chat to another provider according to its configuration. The app does not supply those services or control their retention policies. Suggested commands execute only after an app confirmation.
+[Privacy policy](PRIVACY.md) · [Report a vulnerability privately](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-Read the [privacy policy](PRIVACY.md), [security reporting policy](SECURITY.md), and the services' own terms before sending private data. Do not put keys, passwords, private server details, or unredacted logs into a public issue.
+## Build and test
 
-## Third-party notices and license
+Native Android app written in **Kotlin** with **Jetpack Compose** and a native PTY for the phone shell. Use JDK 17, a Java 21 test toolchain, Gradle 9.3.1, Android SDK 36.1, NDK 28.2.13676358 and CMake 3.22.1.
 
-Hermes Home's original code is **GPL-3.0-only**. Terminal emulator/renderer sources derive from [Termux](https://github.com/termux/termux-app) v0.118.0; applicable upstream licenses and exceptions remain attached. Font and library notices are included in the app.
+```sh
+gradle :app:assembleDebug
+gradle :app:testDebugUnitTest :app:lintRelease :app:assembleDebugAndroidTest
+python3 -m unittest discover -s scripts -p 'test_*.py'
+```
 
-See [LICENSE](LICENSE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), the [license decision](docs/license-review.md), and full texts under `app/src/main/assets/licenses`. Recipients of covered APKs must have access to the corresponding source and build instructions. The app comes without warranty.
+The debug build installs as **Hermes Home Preview**. [Build outputs](docs/user-guide.md#build-and-test) · [Signing and release checks](docs/release-build.md)
 
-© 2026 knxxy205 and Hermes Home contributors.
+## Beta limitations
+
+- SSH login uses a username and password. Public-key login is not available in the connection form.
+- File downloads need the app process to remain alive. Folder downloads and nonempty-folder deletion are not supported.
+- Android power restrictions and network changes can interrupt sessions. A physical-device upgrade retaining existing profiles and chats still needs verification.
+
+The 1.4 candidate passed **134 JVM tests** and **11 Python tests** locally. Building the instrumentation APK is not the same as running it on a phone. [Release workflow](https://github.com/knxxy205/Hermes-Home/actions/workflows/release-beta.yml) · [Full testing notes](docs/user-guide.md#beta-limitations)
+
+---
+
+Hermes Home is licensed under [GPL-3.0-only](LICENSE). The terminal emulator and renderer derive from [Termux](https://github.com/termux/termux-app) v0.118.0. Upstream notices and exceptions remain in effect. [License details](docs/license-review.md) · [Back to top](#top)

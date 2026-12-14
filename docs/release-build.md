@@ -1,6 +1,6 @@
 # Building a distribution beta
 
-The release variant is non-debuggable. Code minification and resource shrinking remain disabled in 1.3.2 after startup regressions in shrunk builds. The application ID remains `com.aistudio.homeserver.thns` so that a consistently signed build can update the installed app. Version 1.3.2 uses version code 6, following 1.3.1's code 5.
+The release variant is non-debuggable. Code minification and resource shrinking remain disabled after startup regressions in shrunk builds. The application ID remains `com.aistudio.homeserver.thns` so that a consistently signed build can update the installed app. Version 1.4.0 uses version code 7, following 1.3.2's code 6.
 
 ## Local verification
 
