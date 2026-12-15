@@ -1,28 +1,28 @@
 <p align="center">
-  <img src="image/v1.4/cover.png" width="100%" alt="Hermes Home — pantau server Linux dan tanyakan penggunaan disk langsung dari Android" />
+  <a href="https://knxxy205.github.io/hermes-home-website/"><img src="image/v1.5/cover.png" width="100%" alt="Hermes Home untuk Android bersama Kedip, Terminal, Folder, dan Hermes" /></a>
+</p>
+
+<p align="center"><a href="README.md">English</a> · <strong>Bahasa Indonesia</strong></p>
+
+<p align="center">
+  <strong>Halo, aku Kedip!</strong><br />
+  Cek kondisi server dari HP, pindahkan berkas lewat SFTP, lalu buka terminal SSH saat ada yang perlu dibereskan.
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <strong>Bahasa Indonesia</strong>
+  <a href="https://github.com/knxxy205/Hermes-Home/releases/download/v1.5.0-beta.1/Hermes-Home-v1.5.0-beta.1.apk"><img src="image/v1.4/download.png" width="188" alt="Unduh APK beta" /></a><br />
+  <sub><a href="https://github.com/knxxy205/Hermes-Home/releases/tag/v1.5.0-beta.1">v1.5.0-beta.1 · Catatan rilis dan SHA-256</a>　·　Android 7.0+　·　<a href="LICENSE">GPL-3.0-only</a></sub>
 </p>
 
 <p align="center">
-  Pantau server Linux, buka terminal SSH, dan kelola file dari HP Android.<br />
-  Tanpa server pun, kamu bisa pakai terminal lokal atau ngobrol dengan AI pilihanmu.
+  <a href="https://knxxy205.github.io/hermes-home-website/#demo"><strong>Coba demo</strong></a>　·　<a href="#mulai-pakai">Mulai pakai</a>　·　<a href="#pembaruan-aplikasi">Cara update</a>　·　<a href="docs/user-guide.md">Panduan lengkap</a>　·　<a href="CHANGELOG.md">Changelog</a>　·　<a href="https://github.com/knxxy205/Hermes-Home/issues">Laporkan bug</a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/knxxy205/Hermes-Home/releases/download/v1.5.0-beta.1/Hermes-Home-v1.5.0-beta.1.apk"><img src="image/v1.4/download.png" width="200" alt="Unduh APK resmi Hermes Home v1.5.0-beta.1" /></a><br />
-  <sub><a href="https://github.com/knxxy205/Hermes-Home/releases/tag/v1.5.0-beta.1">v1.5.0-beta.1 · Catatan rilis &amp; SHA-256</a>　·　Android 7.0+　·　<a href="LICENSE">GPL-3.0-only</a></sub>
-</p>
+<p align="center"><sub>Sudah pakai versi resmi 1.4? Buka <strong>Setelan → Pembaruan aplikasi → Cek pembaruan</strong>.</sub></p>
 
-<p align="center">
-  <a href="#mulai-pakai">Mulai pakai</a>　·　<a href="#pembaruan-aplikasi">Cara update</a>　·　<a href="docs/user-guide.md">Panduan lengkap (EN)</a>　·　<a href="https://knxxy205.github.io/hermes-home-website/">Website</a>　·　<a href="https://github.com/knxxy205/Hermes-Home/issues">Laporkan bug</a>
-</p>
+## Yang baru di 1.5
 
-## Fitur Hermes Home 1.5
-
-Pilih maskot untuk tiap server, kenali jenis berkas dari ikonnya, dan ganti provider langsung di Hermes Chat. Setelah membuka percakapan lama, ketuk **Obrolan baru** untuk kembali ke draf yang belum dikirim.
+Pilih satu dari **sembilan maskot** untuk tiap profil server. Di Berkas, kamu bisa membedakan **17 jenis file dan folder** lewat ilustrasinya. Di Hermes Chat, ganti provider langsung dari pemilih model. Saat kamu membuka riwayat, ketuk **Obrolan baru** untuk kembali ke draf yang belum terkirim selama aplikasi masih terbuka.
 
 <p align="center">
   <img src="image/v1.5/home.png" width="30%" alt="Beranda dengan statistik server dan jumlah container Docker" />
@@ -34,11 +34,11 @@ Pilih maskot untuk tiap server, kenali jenis berkas dari ikonnya, dan ganti prov
 
 | Menu | Yang bisa kamu lakukan |
 | :--- | :--- |
-| **Beranda** | Cek CPU, RAM, disk, uptime, dan container Docker yang berhenti. Buka layanan web favorit tanpa memasang agen pemantauan di server. |
-| **Terminal** | Buka hingga lima sesi SSH dan terminal HP sekaligus. Cari teks, salin bagian tertentu, simpan perintah, dan tinjau tempelan beberapa baris sebelum dikirim. |
-| **Berkas** | Cari file di subfolder, lihat pratinjau, unggah beberapa file di latar belakang, dan ulangi transfer yang gagal. |
-| **Hermes** | Kirim foto atau Markdown, balas pesan lama, dan salin kode. Pindah mode tanpa kehilangan draf. |
-| **Setelan** | Ganti profil server, buat cadangan terenkripsi, pilih bahasa dan tema, lalu aktifkan notifikasi pembaruan. |
+| <img src="image/v1.5/server.svg" width="32" alt="" /> **Beranda** | Cek CPU, RAM, disk, uptime, dan container Docker yang berhenti. Buka layanan web favorit tanpa memasang agen pemantauan di server. |
+| <img src="image/v1.5/shell.svg" width="32" alt="" /> **Terminal** | Buka hingga lima sesi SSH dan terminal HP sekaligus. Cari teks, salin bagian tertentu, simpan perintah, dan tinjau tempelan beberapa baris sebelum dikirim. |
+| <img src="image/v1.5/folder.svg" width="32" alt="" /> **Berkas** | Cari file di subfolder, lihat pratinjau, unggah beberapa file di latar belakang, dan ulangi transfer yang gagal. |
+| <img src="image/v1.5/hermes.svg" width="32" alt="" /> **Hermes** | Kirim foto atau Markdown, balas pesan lama, dan salin kode. Pindah mode tanpa kehilangan draf. |
+| <img src="image/v1.5/gift.svg" width="32" alt="" /> **Setelan** | Ganti profil server, buat cadangan terenkripsi, pilih bahasa dan tema, lalu aktifkan notifikasi pembaruan. |
 
 <details>
 <summary><strong>Lihat koneksi baru, percakapan, dan setelan</strong></summary>
@@ -98,3 +98,5 @@ Kredensial SSH, kunci API, dan riwayat chat disimpan secara lokal dengan enkrips
 Login SSH saat ini memakai kata sandi. Unduhan folder belum didukung, dan unduhan file tidak otomatis berlanjut jika proses aplikasi berhenti. Peralihan versi dengan data lama masih perlu diuji di HP fisik.
 
 [Privasi](PRIVACY.md) · [Keamanan](SECURITY.md) · [Panduan build](docs/user-guide.md#build-and-test) · [Changelog](CHANGELOG.md) · [Lisensi GPL-3.0-only](LICENSE) · [Komponen pihak ketiga](THIRD_PARTY_NOTICES.md)
+
+<p align="center"><img src="image/v1.5/guard.svg" width="116" alt="" /><br /><sub>Server aman? Waktunya istirahat.　·　<a href="https://knxxy205.github.io/hermes-home-website/">Website</a></sub></p>

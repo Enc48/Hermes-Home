@@ -33,7 +33,9 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [28], qualifiers = "w393dp-h851dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ChatFilesTest {
-    @get:Rule val compose = createComposeRule()
+    // Resume effects on the Compose test clock after asynchronous catalog requests.
+    @OptIn(ExperimentalTestApi::class)
+    @get:Rule val compose = createComposeRule(kotlinx.coroutines.test.StandardTestDispatcher())
     @Test fun oldEmptyChatsStayOutOfHistoryAndBrowsingDoesNotSelectThem() {
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         val vault = com.example.data.security.EncryptedStorage(context)

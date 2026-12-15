@@ -1,28 +1,28 @@
 <p align="center">
-  <img src="image/v1.4/cover.png" width="100%" alt="Hermes Home — Your homeserver, in your pocket. Android screens showing Linux metrics and an AI conversation about disk space." />
+  <a href="https://knxxy205.github.io/hermes-home-website/en/"><img src="image/v1.5/cover.png" width="100%" alt="Hermes Home for Android with Kedip, Terminal, Folder and Hermes" /></a>
+</p>
+
+<p align="center"><strong>English</strong> · <a href="README.id.md">Bahasa Indonesia</a></p>
+
+<p align="center">
+  <strong>Hi, I’m Kedip!</strong><br />
+  Check on your Linux server from Android, move files over SFTP and open an SSH session when something needs fixing.
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="README.id.md">Bahasa Indonesia</a>
+  <a href="https://github.com/knxxy205/Hermes-Home/releases/download/v1.5.0-beta.1/Hermes-Home-v1.5.0-beta.1.apk"><img src="image/v1.4/download.png" width="188" alt="Download beta APK" /></a><br />
+  <sub><a href="https://github.com/knxxy205/Hermes-Home/releases/tag/v1.5.0-beta.1">v1.5.0-beta.1 · Release notes and SHA-256</a>　·　Android 7.0+　·　<a href="LICENSE">GPL-3.0-only</a></sub>
 </p>
 
 <p align="center">
-  Check your Linux server, open an SSH session, and move files from Android.<br />
-  Use the phone’s own shell offline, or connect an AI provider when you need a second opinion.
+  <a href="https://knxxy205.github.io/hermes-home-website/en/#demo"><strong>Try the demo</strong></a>　·　<a href="#quick-start">Quick start</a>　·　<a href="#updating-an-existing-installation">How to update</a>　·　<a href="docs/user-guide.md">User guide</a>　·　<a href="CHANGELOG.md">Changelog</a>　·　<a href="https://github.com/knxxy205/Hermes-Home/issues">Report a bug</a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/knxxy205/Hermes-Home/releases/download/v1.5.0-beta.1/Hermes-Home-v1.5.0-beta.1.apk"><img src="image/v1.4/download.png" width="200" alt="Download the signed Hermes Home v1.5.0-beta.1 APK" /></a><br />
-  <sub><a href="https://github.com/knxxy205/Hermes-Home/releases/tag/v1.5.0-beta.1">v1.5.0-beta.1 · Release notes &amp; checksum</a>　·　Android 7.0+　·　<a href="LICENSE">GPL-3.0-only</a></sub>
-</p>
-
-<p align="center">
-  <a href="#quick-start">Quick start</a>　·　<a href="docs/user-guide.md">User guide</a>　·　<a href="CHANGELOG.md">Changelog</a>　·　<a href="https://knxxy205.github.io/hermes-home-website/">Website</a>　·　<a href="https://github.com/knxxy205/Hermes-Home/issues">Report a bug</a>
-</p>
+<p align="center"><sub>On the official 1.4 release? Open <strong>Settings → App updates → Check for updates</strong>.</sub></p>
 
 ## What’s new in 1.5
 
-Choose a mascot for each server, spot file types by their icons and switch providers inside Hermes Chat. Open an older conversation, then tap **New chat** to return to your unsent draft.
+Pick one of **nine mascots** for each server. Spot **17 file and folder types** by their illustrations. Switch providers right in the Hermes model picker. After browsing an older conversation, tap **New chat** to return to your unsent draft while the app stays open.
 
 <p align="center">
   <img src="image/v1.5/home.png" width="30%" alt="Home showing CPU, RAM, disk usage, uptime and Docker container count" />
@@ -34,11 +34,11 @@ Choose a mascot for each server, spot file types by their icons and switch provi
 
 | Open | What you can do |
 | :--- | :--- |
-| [**Home**](docs/user-guide.md#home) | Check CPU, RAM, storage and uptime over SSH. See which Docker containers stopped, inspect their images, or open a saved web service. No monitoring agent required. |
-| [**Terminal**](docs/user-guide.md#terminal) | Keep up to five SSH and on-device sessions open. Search scrollback, copy a selection, review multiline pastes and reuse saved commands. |
-| [**Files**](docs/user-guide.md#files-over-sftp) | Search remote folders, preview files, queue SFTP uploads and retry unfinished transfers. Send a text preview to a chat draft without sharing it yet. |
-| [**Hermes**](docs/user-guide.md#hermes-chat) | Attach a photo or Markdown file, quote an older message and copy code. Switch between **Server & Web** and **General** without losing your draft. |
-| [**Settings**](docs/user-guide.md#appearance-profiles-and-app-lock) | Switch profiles, back up connections, choose English or Indonesian, follow the system theme and turn on update notifications. |
+| <img src="image/v1.5/server.svg" width="32" alt="" /> [**Home**](docs/user-guide.md#home) | Check CPU, RAM, storage and uptime over SSH. See which Docker containers stopped, inspect their images, or open a saved web service. No monitoring agent required. |
+| <img src="image/v1.5/shell.svg" width="32" alt="" /> [**Terminal**](docs/user-guide.md#terminal) | Keep up to five SSH and on-device sessions open. Search scrollback, copy a selection, review multiline pastes and reuse saved commands. |
+| <img src="image/v1.5/folder.svg" width="32" alt="" /> [**Files**](docs/user-guide.md#files-over-sftp) | Search remote folders, preview files, queue SFTP uploads and retry unfinished transfers. Send a text preview to a chat draft without sharing it yet. |
+| <img src="image/v1.5/hermes.svg" width="32" alt="" /> [**Hermes**](docs/user-guide.md#hermes-chat) | Attach a photo or Markdown file, quote an older message and copy code. Switch between **Server & Web** and **General** without losing your draft. |
+| <img src="image/v1.5/gift.svg" width="32" alt="" /> [**Settings**](docs/user-guide.md#appearance-profiles-and-app-lock) | Switch profiles, back up connections, choose English or Indonesian, follow the system theme and turn on update notifications. |
 
 <details>
 <summary><strong>More screens · New connection, chat and settings</strong></summary>
@@ -118,3 +118,5 @@ The debug build installs as **Hermes Home Preview**. [Build outputs](docs/user-g
 ---
 
 Hermes Home is licensed under [GPL-3.0-only](LICENSE). The terminal emulator and renderer derive from [Termux](https://github.com/termux/termux-app) v0.118.0. Upstream notices and exceptions remain in effect. [License details](docs/license-review.md) · [Back to top](#top)
+
+<p align="center"><img src="image/v1.5/guard.svg" width="116" alt="" /><br /><sub>All quiet on the server? Time for a break.　·　<a href="https://knxxy205.github.io/hermes-home-website/en/">Website</a></sub></p>
