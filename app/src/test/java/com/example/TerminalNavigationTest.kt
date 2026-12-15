@@ -54,6 +54,7 @@ class TerminalNavigationTest {
             compose.onNodeWithTag("tab_terminal").assertIsSelected()
             compose.onNodeWithTag("close_terminal_preferences").performClick()
             compose.onNodeWithTag("configure_terminal_host").performClick()
+            compose.onNodeWithTag("choose_host_mascot").assertIsDisplayed()
             compose.onNodeWithTag("settings_test_ssh").assertIsDisplayed()
             compose.runOnIdle { back.onBackPressed() }
             compose.onNodeWithTag("tab_terminal").assertIsSelected()

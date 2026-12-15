@@ -48,6 +48,10 @@ class HomeScreenTest {
         roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record)
     )
 
+    @OptIn(ExperimentalRoborazziApi::class)
+    private fun captureDialog(tag: String, name: String) = compose.onNodeWithTag(tag).captureRoboImage(
+        filePath = "build/outputs/dashboard/$name.png", roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
+
     @Test fun dockerHeaderStaysPutWhenFlingingPastBothEnds() {
         val rows = parseContainers((1..12).joinToString("\n") {
             "service-$it-long-container-name-for-compact-displays|example/service:stable|running"
@@ -56,6 +60,7 @@ class HomeScreenTest {
         compose.onNodeWithTag("docker_all").performClick()
         val header = compose.onNodeWithTag("docker_header")
         val list = compose.onNodeWithTag("docker_rows")
+        captureDialog("docker_list", "docker-long")
         val initial = header.assertIsDisplayed().fetchSemanticsNode().boundsInWindow
         list.performScrollToIndex(rows.lastIndex)
         list.performTouchInput { swipeUp() }
@@ -93,6 +98,15 @@ class HomeScreenTest {
         assertTrue(opened)
         compose.onNodeWithTag("home_ram").performClick()
         compose.onNodeWithText("Tersedia: 1.0 GiB").assertIsDisplayed()
+        captureDialog("metric_detail", "ram")
+        compose.onNodeWithText("Tutup").performClick()
+        compose.onNodeWithTag("home_disk").performClick()
+        compose.onNodeWithText("Tersedia: 43.0 GiB").assertIsDisplayed()
+        captureDialog("metric_detail", "disk")
+        compose.onNodeWithText("Tutup").performClick()
+        compose.onNodeWithTag("home_uptime").performClick()
+        compose.onNode(hasText("00:02:05") and hasAnyAncestor(hasTestTag("metric_detail"))).assertIsDisplayed()
+        captureDialog("metric_detail", "uptime")
         compose.onNodeWithText("Tutup").performClick()
         compose.runOnIdle { error.value = true }
         compose.onNodeWithTag("metrics_retry").performClick()
@@ -166,6 +180,7 @@ class HomeScreenTest {
         assertTrue(add)
         compose.onNodeWithTag("docker_all").performClick()
         compose.onNodeWithText("Berhenti").assertIsDisplayed()
+        captureDialog("docker_list", "docker-light")
         compose.onNodeWithContentDescription("Tutup").performClick()
     }
 
@@ -183,6 +198,16 @@ class HomeScreenTest {
             compose.onNodeWithTag("home_add_service").performScrollTo().performClick()
             compose.onNodeWithTag("service_dialog").assertIsDisplayed().captureRoboImage(
                 filePath = "build/outputs/dashboard/service.png", roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
+            compose.onNodeWithText("Simpan").assertIsNotEnabled()
+            compose.onNodeWithTag("service_name").performTextInput("Monitor")
+            compose.onNodeWithTag("service_port").performTextInput("65536")
+            compose.onNodeWithText("Simpan").assertIsNotEnabled()
+            compose.onNodeWithTag("service_port").performTextReplacement("3000")
+            compose.onNodeWithText("https://lab.example.org:3000/").assertIsDisplayed()
+            compose.onNodeWithText("HTTP").performClick()
+            compose.onNodeWithText("http://lab.example.org:3000/").assertIsDisplayed()
+            compose.onNodeWithText("Simpan").assertIsEnabled()
+            captureDialog("service_dialog", "service-address")
             compose.onNodeWithText("Batal").performClick()
             compose.onNodeWithTag("service_dialog").assertDoesNotExist()
         } finally { manager.destroy() }

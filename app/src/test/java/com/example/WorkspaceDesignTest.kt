@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.ui.components.*
 import android.content.Context
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.example.data.hermes.HermesApiClient
 import com.example.data.model.ServerConfig
+import com.example.data.model.HostMascot
 import com.example.data.preferences.AppPreferences
 import com.example.data.preferences.AppPreferencesStore
 import com.example.data.preferences.TerminalPalette
@@ -176,6 +178,9 @@ class WorkspaceDesignTest {
             compose.onNodeWithTag("tool_snippets").performClick()
             compose.onNodeWithText("Sys Info").assertIsDisplayed()
             capture("terminal-snippets")
+            compose.onNodeWithTag("snippet_search").performTextInput("nothing-matches")
+            compose.onNodeWithText("Perintah tidak ditemukan").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Hapus pencarian").performClick()
             compose.onNodeWithText("Sys Info").performClick()
             compose.onNodeWithTag("terminal_command_draft").assertTextContains("uname -a")
             capturePanel("terminal_editor")
@@ -184,6 +189,7 @@ class WorkspaceDesignTest {
             compose.onNodeWithTag("tool_history").performClick()
             compose.waitUntil(5000) { compose.onAllNodesWithTag("recent_empty").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("recent_empty").assertIsDisplayed()
+            capture("terminal-history-empty")
             compose.onNodeWithTag("tool_snippets").performClick()
             compose.onNodeWithText("Sys Info").performClick()
             compose.onNodeWithText("Sisipkan ke terminal").performClick()
@@ -221,6 +227,42 @@ class WorkspaceDesignTest {
             assertEquals(2, manager.sessions.value.size)
             org.junit.Assert.assertTrue(first.connectionState.value is com.example.data.ssh.TerminalConnectionState.Connected)
         } finally { manager.destroy() }
+    }
+
+    @Test fun greetingReplaysOnReturnAndSessionChangeWithoutRecreatingContent() {
+        val active = androidx.compose.runtime.mutableStateOf(true)
+        val session = androidx.compose.runtime.mutableStateOf(1)
+        var created = 0
+        lateinit var lift: () -> Float
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.setContent {
+                CompanionPage(active.value) {
+                    remember { ++created }
+                    val greeting = rememberGreeting(Pal.Terminal, session.value, true)
+                    lift = { greeting.value }
+                }
+            }
+            fun checkGreeting() {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                val frames = List(26) { compose.mainClock.advanceTimeByFrame(); lift() }
+                org.junit.Assert.assertTrue("Expected a greeting, got $frames", frames.max() > .9f)
+                compose.mainClock.advanceTimeBy(1800)
+                assertEquals(0f, lift(), .001f)
+            }
+            checkGreeting()
+            compose.runOnIdle { active.value = false; session.value++ }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(350)
+            assertEquals(0f, lift(), .001f)
+            compose.runOnIdle { active.value = true }
+            checkGreeting()
+            compose.runOnIdle { session.value++ }
+            checkGreeting()
+            assertEquals(1, created)
+        } finally { compose.mainClock.autoAdvance = true }
     }
 
     @Test fun firstVisitDefersOtherPagesAndRetainsVisitedState() {
@@ -276,10 +318,69 @@ class WorkspaceDesignTest {
     }
 
     @OptIn(ExperimentalRoborazziApi::class)
-    private fun capturePanel(tag: String) = compose.onNodeWithTag(tag).captureRoboImage(
-        filePath = "build/outputs/workspace/$tag.png",
+    private fun capturePanel(tag: String, name: String = tag) = compose.onNodeWithTag(tag).captureRoboImage(
+        filePath = "build/outputs/workspace/$name.png",
         roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record)
     )
+
+    @Test fun openAiSetupFromChatChecksAccessSeparatelyAndBackRestoresProvider() {
+        okhttp3.mockwebserver.MockWebServer().use { server ->
+            // Metadata-only fixture, as with settings(). Android Keystore is device-only.
+            val context = org.robolectric.RuntimeEnvironment.getApplication()
+            context.getSharedPreferences("homeserver_encrypted_vault", Context.MODE_PRIVATE).edit()
+                .putString("saved_profile_ids", "lab").putString("active_profile_id", "lab")
+                .putString("profile_lab_name", "Home Lab").commit()
+            val storage = EncryptedStorage(context)
+            val api = HermesApiClient()
+            val vm = com.example.ui.settings.SettingsViewModel(storage, api)
+            vm.updateHost("draft.example")
+            vm.updateHermesModel("prior-model")
+            val before = vm.uiState.value.buildServerConfig()
+            val section = androidx.compose.runtime.mutableStateOf("provider")
+            val requested = androidx.compose.runtime.mutableStateOf<com.example.data.model.LlmProvider?>(com.example.data.model.LlmProvider.OPENAI)
+            compose.setContent { MyApplicationTheme(darkTheme = true) {
+                SettingsScreen(storage, api, onConfigUpdated = { error("Unexpected save") }, viewModel = vm,
+                    section = section.value, onSectionChange = { section.value = it }, requestedProvider = requested.value,
+                    onProviderHandled = { requested.value = null })
+            } }
+            compose.runOnIdle {
+                assertEquals("https://api.openai.com/v1", vm.uiState.value.hermesUrl)
+                vm.updateHermesUrl(server.url("/v1").toString())
+                vm.updateHermesKey("preview-test")
+                vm.updateHermesModel("gpt-6-sol")
+            }
+            compose.waitForIdle()
+            assertEquals(0, server.requestCount)
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("""{"data":[{"id":"gpt-6-sol"}]}"""))
+            val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            compose.onNodeWithTag("check_openai_access").performScrollTo().assertIsDisplayed().performClick()
+            compose.waitUntil(10_000) {
+                main.idle()
+                vm.uiState.value.accessResult != null
+            }
+            assertEquals(true, vm.uiState.value.accessResult?.first)
+            assertEquals("GET", server.takeRequest().method)
+            assertEquals(1, server.requestCount)
+            capture("openai-access")
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setResponseCode(429).setBody("""{"error":{"code":"insufficient_quota"}}"""))
+            compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("settings_test_ai"))
+            compose.onNodeWithTag("settings_test_ai").performScrollTo().performClick()
+            compose.waitUntil(10_000) {
+                main.idle()
+                vm.uiState.value.hermesTestResult != null
+            }
+            assertEquals(false, vm.uiState.value.hermesTestResult?.first)
+            assertEquals(true, vm.uiState.value.hermesTestResult?.second?.contains("Kuota API"))
+            assertEquals("POST", server.takeRequest().method)
+            assertEquals(2, server.requestCount)
+            compose.runOnIdle { vm.updateHermesModel("different") }
+            assertEquals(null, vm.uiState.value.accessResult)
+            assertEquals(null, vm.uiState.value.hermesTestResult)
+            compose.onNodeWithTag("settings_back").performClick()
+            compose.waitForIdle()
+            assertEquals(before, vm.uiState.value.buildServerConfig())
+        }
+    }
 
     @Test fun updateScreenShowsCachedVersionWithoutAutomaticDownload() {
         val context = org.robolectric.RuntimeEnvironment.getApplication()
@@ -394,6 +495,33 @@ class WorkspaceDesignTest {
         }
     }
 
+    @Test fun hostArtIsPerProfileAndUnknownBackupIdsHaveSafeDefaults() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val prefs = context.getSharedPreferences("homeserver_encrypted_vault", Context.MODE_PRIVATE)
+        prefs.edit().putString("saved_profile_ids", "lab,dev,old")
+            .putString("profile_lab_name", "Lab").putString("profile_lab_mascot", "hermes")
+            .putString("profile_dev_name", "Dev").putString("profile_dev_mascot", "future-icon")
+            .putString("profile_old_name", "Tailscale").commit()
+        val profiles = EncryptedStorage(context).loadProfiles()
+        assertEquals(listOf(HostMascot.HERMES, HostMascot.HOUSE, HostMascot.CLOUD), profiles.map { it.mascot })
+        assertEquals(HostMascot.entries.size, HostMascot.entries.map { it.art }.distinct().size)
+        assertEquals(HostMascot.HERMES, profiles.first().copy(config = ServerConfig()).mascot)
+    }
+
+    @Test fun hostMascotCanBeChangedFromTheActiveProfile() {
+        settings(false)
+        compose.onNodeWithTag("settings_connection").performClick()
+        compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("choose_host_mascot"))
+        compose.onNodeWithTag("choose_host_mascot").performClick()
+        compose.onNodeWithTag("mascot_house").assertIsSelected()
+        capturePanel("host_mascot_picker", "host_mascot_picker_light")
+        compose.onNodeWithTag("mascot_terminal").performClick()
+        compose.onNodeWithTag("host_art_terminal", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("profile_art_lab_terminal", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("profile_art_dev_house", useUnmergedTree = true).assertExists()
+        capture("profile-mascot")
+    }
+
     @Test fun compactSettingsAllowsCancelingDestructiveActions() {
         settings(true)
         capture("settings-dark-small")
@@ -402,11 +530,24 @@ class WorkspaceDesignTest {
         compose.onNodeWithTag("add_host").performClick()
         compose.onNodeWithText("Nama profil").assertIsDisplayed()
         compose.onNodeWithTag("settings_save_top").assertIsNotEnabled()
+        compose.onNodeWithTag("profile_name").performTextInput("Test host")
+        compose.onNodeWithTag("choose_host_mascot").performClick()
+        compose.onNodeWithTag("mascot_server").assertIsSelected()
+        compose.onNodeWithTag("mascot_hermes").performScrollTo().performClick()
+        compose.onNodeWithTag("host_art_hermes", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("profile_name").assertTextContains("Test host")
+        compose.onNodeWithTag("choose_host_mascot").performClick()
+        compose.onNodeWithTag("mascot_hermes").assertIsSelected()
+        capturePanel("host_mascot_picker")
+        compose.onNode(hasText("Batal") and hasAnyAncestor(hasTestTag("host_mascot_picker"))).performClick()
+        compose.onNodeWithTag("host_art_hermes", useUnmergedTree = true).assertIsDisplayed()
         capture("add-host-small")
         compose.onNodeWithText("Batal").performScrollTo().performClick()
-        compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("delete_profile"))
+        compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("profile_options"))
+        compose.onNodeWithTag("profile_options").performScrollTo().performClick()
         compose.onNodeWithTag("clear_profile_fields").performScrollTo().performClick()
         compose.onNodeWithText("Batal").performClick()
+        compose.onNodeWithTag("profile_options").performClick()
         compose.onNodeWithTag("delete_profile").performScrollTo().performClick()
         compose.onNodeWithText("Batal").performClick()
         compose.onNodeWithTag("settings_back").performClick()

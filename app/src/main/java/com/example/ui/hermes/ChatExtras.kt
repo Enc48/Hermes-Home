@@ -1,5 +1,6 @@
 package com.example.ui.hermes
 
+import com.example.ui.components.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,8 +21,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.hermes.ChatMessage
-import com.example.ui.components.AppMenu
-import com.example.ui.components.FixedListDialog
 import com.example.ui.i18n.tr
 
 @Composable
@@ -34,10 +33,10 @@ internal fun AddToChat(enabled: Boolean, menuOpen: Boolean, onCommands: () -> Un
                 tint = if (menuOpen || open) colors.primary else colors.onSurfaceVariant)
         }
         AppMenu(open && enabled, { open = false }) {
-            DropdownMenuItem(text = { Text(tr("Foto", "Photo")) }, leadingIcon = { Icon(Icons.Default.Image, null, tint = colors.primary) },
-                modifier = Modifier.testTag("chat_add_photo"), onClick = { open = false; onPick(true) })
-            DropdownMenuItem(text = { Text(tr("File teks", "Text file")) }, leadingIcon = { Icon(Icons.Default.Description, null, tint = colors.primary) },
-                modifier = Modifier.testTag("chat_add_document"), onClick = { open = false; onPick(false) })
+            Row(Modifier.width(272.dp).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ArtChoice(Pal.Photo, tr("Foto", "Photo"), Modifier.testTag("chat_add_photo")) { open = false; onPick(true) }
+                ArtChoice(Pal.Doc, tr("File teks", "Text file"), Modifier.testTag("chat_add_document")) { open = false; onPick(false) }
+            }
             HorizontalDivider(Modifier.padding(horizontal = 12.dp))
             DropdownMenuItem(text = { Text(tr("Perintah chat", "Chat commands")) }, leadingIcon = { Icon(Icons.Default.Terminal, null) },
                 modifier = Modifier.testTag("chat_show_commands"), onClick = { open = false; onCommands() })

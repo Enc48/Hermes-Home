@@ -14,6 +14,7 @@ import com.example.data.hermes.HermesApiClient
 import com.example.data.hermes.HermesChatSession
 import com.example.data.model.ServerConfig
 import com.example.data.sftp.RemoteFileItem
+import com.example.ui.files.FileCategory
 import com.example.ui.files.FileBrowserBar
 import com.example.ui.files.FileItemsList
 import com.example.ui.files.UploadButton
@@ -33,6 +34,74 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ChatFilesTest {
     @get:Rule val compose = createComposeRule()
+    @Test fun oldEmptyChatsStayOutOfHistoryAndBrowsingDoesNotSelectThem() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val vault = com.example.data.security.EncryptedStorage(context)
+        val prefs = context.getSharedPreferences("homeserver_encrypted_vault", android.content.Context.MODE_PRIVATE)
+        prefs.edit().putString("hermes_chat_session_ids", "blank,real")
+            .putString("hermes_session_blank", """{"id":"blank","messages":[]}""")
+            .putString("hermes_session_real", """{"id":"real","messages":[{"role":"user","content":"Halo"}]}""")
+            .putString("active_chat_session_id", "").commit()
+        repeat(3) {
+            val draft = vault.getActiveOrLatestChatSession()
+            assertTrue(draft.messages.isEmpty())
+            vault.saveChatSession(draft)
+            assertEquals(listOf("real"), vault.loadChatSessions().map { it.id })
+            assertEquals("", vault.getActiveChatSessionId())
+            assertEquals(listOf("blank", "real"), vault.getChatSessionIds())
+        }
+        vault.setActiveChatSessionId("real")
+        assertEquals("Halo", vault.getActiveOrLatestChatSession().messages.single().content)
+    }
+
+    @Test fun visitingHistoryThenStartingNewReusesTheUnsentDraft() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val vault = com.example.data.security.EncryptedStorage(context)
+        context.getSharedPreferences("homeserver_encrypted_vault", android.content.Context.MODE_PRIVATE).edit()
+            .putString("hermes_chat_session_ids", "past")
+            .putString("hermes_session_past", """{"id":"past","title":"Previously sent","messages":[{"role":"user","content":"Halo"},{"role":"assistant","content":"Hi"}]}""")
+            .putString("active_chat_session_id", "").commit()
+        compose.setContent { MyApplicationTheme { HermesChatScreen(client, config, encryptedStorage = vault) } }
+        fun waitFor(tag: String) = compose.waitUntil(10000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+        }
+        waitFor("chat_welcome")
+        repeat(3) { step ->
+            if (step == 1) compose.onNodeWithTag("hermes_chat_input").performTextInput("Belum dikirim")
+            compose.onNodeWithTag("chat_history_button").performClick()
+            waitFor("chat_session_past")
+            compose.onNodeWithTag("chat_session_past").performClick()
+            compose.onNodeWithTag("hermes_chat_input").assertTextContains("")
+            if (step == 2) {
+                compose.onNodeWithTag("chat_history_button").performClick()
+                compose.onNodeWithTag("start_new_chat_button").assertIsEnabled().performClick()
+            } else compose.onNodeWithTag("new_chat_button").assertIsEnabled().performClick()
+            compose.onNodeWithTag("new_chat_button").assertIsNotEnabled()
+            if (step > 0) compose.onNodeWithTag("hermes_chat_input").assertTextContains("Belum dikirim")
+            assertEquals(listOf("past"), vault.getChatSessionIds())
+            assertEquals("", vault.getActiveChatSessionId())
+        }
+    }
+
+    @Test fun noNewChatUntilFirstPromptAndLocalCommandsDoNotCount() {
+        val messages = mutableStateListOf<ChatMessage>()
+        compose.setContent { MyApplicationTheme { HermesChatScreen(client, config, messages = messages) } }
+        compose.onNodeWithTag("new_chat_button").assertIsNotEnabled()
+        compose.onNodeWithTag("hermes_chat_input").performTextInput("/help")
+        compose.onNodeWithTag("hermes_send_button").performClick()
+        compose.onNodeWithTag("new_chat_button").assertIsNotEnabled()
+        compose.onNodeWithTag("hermes_chat_input").performTextInput("Draf pertama")
+        compose.onNodeWithTag("chat_history_button").performClick()
+        compose.onNodeWithTag("start_new_chat_button").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Tutup").performClick()
+        compose.onNodeWithTag("hermes_chat_input").assertTextContains("Draf pertama")
+        compose.runOnIdle { messages.add(ChatMessage(role = "user", content = "Halo")) }
+        compose.onNodeWithTag("new_chat_button").assertIsEnabled().performClick()
+        compose.onNodeWithTag("new_chat_button").assertIsNotEnabled()
+        assertTrue(messages.isEmpty())
+    }
+
     private val client = HermesApiClient()
     private val config = ServerConfig(hermesBaseUrl = "https://example.org/v1", hermesModel = "example/chat-small")
 
@@ -60,6 +129,13 @@ class ChatFilesTest {
                 Frame(AppTab.HERMES) { HermesChatScreen(client, config, preferences = prefs, onPreferencesUpdated = store::update) }
             } }
             compose.onNodeWithText("Buat website").assertIsDisplayed()
+            compose.onNodeWithTag("composer_effort").performClick()
+            compose.onNodeWithTag("composer_effort_High").performClick()
+            compose.onNodeWithTag("composer_effort").assertTextContains("High", substring = true)
+            assertEquals("high", store.state.value.chatEffort)
+            compose.onNodeWithTag("composer_effort").performClick()
+            compose.onNodeWithTag("composer_effort_Default").performClick()
+            assertEquals("", store.state.value.chatEffort)
             compose.onNodeWithTag("chat_suggestion_2").performClick()
             compose.onNodeWithTag("chat_more").performClick()
             compose.onNodeWithTag("mode_general").performClick()
@@ -149,6 +225,123 @@ class ChatFilesTest {
                 assertTrue(request.getJSONObject(1).getString("content").contains("demo=value"))
             }
             compose.onNodeWithTag("hermes_chat_input").assertTextEquals("Pertanyaan berikutnya")
+        }
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test fun switchingProvidersIsExplicitAndKeepsTheDraftAndCredentialsSeparate() {
+        okhttp3.mockwebserver.MockWebServer().use { server ->
+            val active = mutableStateOf(config.copy(hermesBaseUrl = server.url("/custom/v1").toString(),
+                hermesApiKey = "custom-fixture", llmProviders = mapOf(
+                    "google" to com.example.data.model.LlmProviderSettings(server.url("/gemini/v1").toString(), "gemini-fixture", "saved"),
+                    "openrouter" to com.example.data.model.LlmProviderSettings(server.url("/router/v1").toString(), "router-fixture", "other")
+                )))
+            var setup = ""
+            fun catalog(model: String) {
+                server.enqueue(okhttp3.mockwebserver.MockResponse().setHeader("Connection", "close")
+                    .setBody("""{"data":[{"id":"$model"}]}"""))
+            }
+            fun checkCatalog(model: String, path: String, key: String) {
+                val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+                compose.waitUntil(10_000) {
+                    main.idle()
+                    compose.onAllNodesWithTag("model_option_$model").fetchSemanticsNodes().isNotEmpty()
+                }
+                val call = checkNotNull(server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)) { "Missing catalog for $path" }
+                assertEquals("GET", call.method)
+                assertEquals("/$path/v1/models", call.path)
+                assertEquals("Bearer $key-fixture", call.getHeader("Authorization"))
+                compose.onNodeWithTag("reload_models").assertIsEnabled()
+                compose.onNodeWithTag("clear_model_search").assertDoesNotExist()
+                compose.onNodeWithTag("model_option_$model").assertIsDisplayed()
+            }
+            fun choose(provider: String) {
+                compose.onNodeWithTag("chat_provider").performClick()
+                compose.onNodeWithTag("chat_provider_$provider").performClick()
+            }
+            compose.setContent { MyApplicationTheme(darkTheme = false) {
+                Frame(AppTab.HERMES) { HermesChatScreen(client, active.value, onConfigUpdated = { active.value = it },
+                    onConfigureProvider = { setup = it.id }) }
+            } }
+            compose.onNodeWithTag("hermes_chat_input").performTextInput("Draft")
+            catalog("local")
+            compose.onNodeWithTag("chat_commands").performClick()
+            compose.onNodeWithTag("chat_show_commands").performClick()
+            compose.onNodeWithTag("chat_command_/model").performClick()
+            checkCatalog("local", "custom", "custom")
+            compose.onNodeWithTag("model_search").performTextInput("local")
+            catalog("remote")
+            choose("google")
+            checkCatalog("remote", "gemini", "gemini")
+            compose.onNodeWithTag("model_option_local").assertDoesNotExist()
+            compose.onNodeWithTag("close_model_picker").performClick()
+            assertEquals("custom", active.value.hermesProvider)
+            catalog("local")
+            compose.onNodeWithTag("hermes_model_picker").performClick()
+            checkCatalog("local", "custom", "custom")
+            catalog("remote")
+            choose("google")
+            checkCatalog("remote", "gemini", "gemini")
+            compose.onNodeWithTag("model_option_remote").performClick()
+            assertEquals("google", active.value.hermesProvider)
+            assertEquals("remote", active.value.hermesModel)
+            assertEquals("gemini-fixture", active.value.hermesApiKey)
+            assertEquals("custom-fixture", active.value.llmProviders["custom"]?.apiKey)
+            catalog("remote")
+            compose.onNodeWithTag("hermes_model_picker").performClick()
+            checkCatalog("remote", "gemini", "gemini")
+            catalog("other")
+            choose("openrouter")
+            checkCatalog("other", "router", "router")
+            compose.onNodeWithTag("model_picker").captureRoboImage("build/outputs/chat-files/switch-provider.png",
+                roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
+            compose.onNodeWithTag("use_saved_model").performClick()
+            assertEquals("openrouter", active.value.hermesProvider)
+            assertEquals("router-fixture", active.value.hermesApiKey)
+            assertEquals("remote", active.value.llmProviders["google"]?.model)
+            catalog("other")
+            compose.onNodeWithTag("hermes_model_picker").performClick()
+            checkCatalog("other", "router", "router")
+            choose("claude")
+            assertEquals("claude", setup)
+            assertEquals("openrouter", active.value.hermesProvider)
+            compose.onNodeWithTag("hermes_chat_input").assertTextEquals("Draft")
+            assertEquals(7, server.requestCount)
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("""{"choices":[{"message":{"content":"OK"}}]}"""))
+            compose.onNodeWithTag("hermes_send_button").performClick()
+            val post = checkNotNull(server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals("/router/v1/chat/completions", post.path)
+            assertEquals("Bearer router-fixture", post.getHeader("Authorization"))
+            assertEquals("other", org.json.JSONObject(post.body.readUtf8()).getString("model"))
+            compose.waitUntil(5000) { compose.onAllNodesWithTag("cancel_generation").fetchSemanticsNodes().isEmpty() }
+            assertEquals(8, server.requestCount)
+        }
+    }
+
+    @Test fun cancellingGenerationRequiresExplicitRetry() {
+        okhttp3.mockwebserver.MockWebServer().use { server ->
+            val endpoint = config.copy(hermesBaseUrl = server.url("/v1").toString())
+            val messages = mutableStateListOf<ChatMessage>()
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE))
+            compose.setContent { MyApplicationTheme(darkTheme = false) {
+                Frame(AppTab.HERMES) { HermesChatScreen(client, endpoint, messages = messages) }
+            } }
+            compose.onNodeWithTag("hermes_chat_input").performTextInput("Halo")
+            compose.onNodeWithTag("hermes_send_button").performClick()
+            compose.waitUntil(5000) { server.requestCount == 1 }
+            val initial = checkNotNull(server.takeRequest(2, java.util.concurrent.TimeUnit.SECONDS))
+            compose.onNodeWithTag("cancel_generation").performClick()
+            compose.waitUntil(5000) { messages.lastOrNull()?.isError == true }
+            assertEquals(1, server.requestCount)
+            server.enqueue(okhttp3.mockwebserver.MockResponse().setBody("""{"choices":[{"message":{"content":"OK"}}]}"""))
+            compose.onNodeWithTag("retry_reply").assertIsEnabled().performScrollTo().performClick()
+            compose.waitForIdle()
+            val replay = checkNotNull(server.takeRequest(5, java.util.concurrent.TimeUnit.SECONDS)) { "Retry missing, last=${messages.last().content}" }
+            assertEquals(initial.body.readUtf8(), replay.body.readUtf8())
+            compose.waitUntil(10_000) { messages.lastOrNull()?.role == "assistant" }
+            assertEquals("OK", messages.last().content)
+            assertEquals(2, server.requestCount)
+            assertEquals(listOf("Halo", "OK"), messages.map { it.content })
         }
     }
 
@@ -304,6 +497,37 @@ class ChatFilesTest {
         } finally { manager.destroy() }
     }
 
+    @Test fun categoryArtworkMatchesFileNamesAndDoesNotChangeFileActions() {
+        val cases = listOf("movie.MP4" to FileCategory.VIDEO, "music.ogg" to FileCategory.AUDIO,
+            "scan.Pdf" to FileCategory.PDF, "backup.tar.gz" to FileCategory.ARCHIVE,
+            "package.apk" to FileCategory.ANDROID, "ledger.csv" to FileCategory.SHEET,
+            "deck.pptx" to FileCategory.SLIDES, "index.kt" to FileCategory.CODE,
+            "access.log" to FileCategory.LOG, "data.sqlite" to FileCategory.DATABASE,
+            "image.png" to FileCategory.PHOTO, "readme.md" to FileCategory.DOCUMENT,
+            ".env.example" to FileCategory.CONFIG, "deploy.sh" to FileCategory.SCRIPT,
+            "unknown" to FileCategory.OTHER, "link.zip" to FileCategory.LINK, "folder.png" to FileCategory.FOLDER)
+        val entries = cases.map { (name, expected) ->
+            val permissions = if (expected == FileCategory.LINK) "lrwxrwxrwx" else ""
+            RemoteFileItem(name, "/demo/$name", expected == FileCategory.FOLDER, 1024, permissions, 1735689600).also {
+                assertEquals(name, expected, FileCategory.of(it))
+            }
+        }
+        assertEquals(FileCategory.entries.size, entries.map { FileCategory.of(it).art }.distinct().size)
+        var opened = ""
+        compose.setContent { MyApplicationTheme(darkTheme = false) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                FileItemsList(entries, emptySet(), false, 0.dp, { opened = it.name }, {}, {}, {}, {}, {})
+            }
+        } }
+        capture("file-categories")
+        compose.onNodeWithTag("file_item_movie.MP4").performClick()
+        assertEquals("movie.MP4", opened)
+        compose.onNodeWithTag("files_list").performScrollToNode(hasTestTag("file_item_link.zip"))
+        capture("file-categories-more")
+        compose.onNodeWithContentDescription("Tindakan untuk link.zip").performClick()
+        compose.onNodeWithTag("action_menu").assertIsDisplayed()
+    }
+
     @Test fun browserShowsCurrentFolderAndPreservesPathSegments() {
         val entries = listOf("backups", "data", "logs", "compose.yaml", "README.md", "server.conf", "start.sh")
             .mapIndexed { i, name -> RemoteFileItem(name, "/srv/apps/demo/$name", i < 3, 2048, "", 1735689600) }
@@ -342,7 +566,7 @@ class ChatFilesTest {
         val sessions = listOf(HermesChatSession(title = "Kapasitas disk"), HermesChatSession(title = "Layanan Docker"))
         var deleted: String? = null
         compose.setContent { MyApplicationTheme(darkTheme = true) {
-            ChatHistory(sessions, sessions.first().id, {}, {}, {}, { deleted = it.id })
+            ChatHistory(sessions, sessions.first().id, true, {}, {}, {}, { deleted = it.id })
         } }
         compose.onNodeWithTag("chat_history_search").performTextInput("DISK")
         compose.onNodeWithText("Layanan Docker").assertDoesNotExist()

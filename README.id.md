@@ -12,22 +12,24 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/knxxy205/Hermes-Home/releases/download/v1.4.0-beta.1/Hermes-Home-v1.4.0-beta.1.apk"><img src="image/v1.4/download.png" width="200" alt="Unduh APK resmi Hermes Home v1.4.0-beta.1" /></a><br />
-  <sub><a href="https://github.com/knxxy205/Hermes-Home/releases/tag/v1.4.0-beta.1">v1.4.0-beta.1 · Catatan rilis &amp; SHA-256</a>　·　Android 7.0+　·　<a href="LICENSE">GPL-3.0-only</a></sub>
+  <a href="https://github.com/knxxy205/Hermes-Home/releases/download/v1.5.0-beta.1/Hermes-Home-v1.5.0-beta.1.apk"><img src="image/v1.4/download.png" width="200" alt="Unduh APK resmi Hermes Home v1.5.0-beta.1" /></a><br />
+  <sub><a href="https://github.com/knxxy205/Hermes-Home/releases/tag/v1.5.0-beta.1">v1.5.0-beta.1 · Catatan rilis &amp; SHA-256</a>　·　Android 7.0+　·　<a href="LICENSE">GPL-3.0-only</a></sub>
 </p>
 
 <p align="center">
   <a href="#mulai-pakai">Mulai pakai</a>　·　<a href="#pembaruan-aplikasi">Cara update</a>　·　<a href="docs/user-guide.md">Panduan lengkap (EN)</a>　·　<a href="https://knxxy205.github.io/hermes-home-website/">Website</a>　·　<a href="https://github.com/knxxy205/Hermes-Home/issues">Laporkan bug</a>
 </p>
 
-## Fitur Hermes Home 1.4
+## Fitur Hermes Home 1.5
+
+Pilih maskot untuk tiap server, kenali jenis berkas dari ikonnya, dan ganti provider langsung di Hermes Chat. Setelah membuka percakapan lama, ketuk **Obrolan baru** untuk kembali ke draf yang belum dikirim.
 
 <p align="center">
-  <img src="image/v1.4/home.png" width="30%" alt="Beranda dengan statistik server dan jumlah container Docker" />
+  <img src="image/v1.5/home.png" width="30%" alt="Beranda dengan statistik server dan jumlah container Docker" />
   &nbsp;
-  <img src="image/v1.4/terminal.png" width="30%" alt="Terminal HP dengan tombol panah, Ctrl dan F1 sampai F12" />
+  <img src="image/v1.5/terminal.png" width="30%" alt="Terminal dengan daftar perintah tersimpan" />
   &nbsp;
-  <img src="image/v1.4/files.png" width="28.7%" alt="Daftar folder dan file server lewat SFTP" />
+  <img src="image/v1.5/files.png" width="28.7%" alt="Daftar folder dan file server lewat SFTP" />
 </p>
 
 | Menu | Yang bisa kamu lakukan |
@@ -44,14 +46,14 @@
 <p align="center">
   <img src="image/v1.4/connect.png" width="30%" alt="Pilihan koneksi SSH dan Terminal HP" />
   &nbsp;
-  <img src="image/v1.4/chat.png" width="28.7%" alt="Contoh jawaban Hermes tentang cara cek ruang kosong di server" />
+  <img src="image/v1.5/chat.png" width="28.7%" alt="Halaman awal Hermes Chat dengan saran pertanyaan" />
   &nbsp;
-  <img src="image/v1.4/settings.png" width="30%" alt="Profil server dan pengaturan pembaruan aplikasi" />
+  <img src="image/v1.5/settings.png" width="30%" alt="Profil server dan pengaturan pembaruan aplikasi" />
 </p>
 
 </details>
 
-<sub>Gambar diambil dari pengujian antarmuka versi 1.4. Alamat server, statistik, file, dan isi chat memakai data contoh.</sub>
+<sub>Tampilan aplikasi memakai data contoh. Gambar dialog koneksi berasal dari versi 1.4.</sub>
 
 ## Mulai pakai
 
@@ -81,7 +83,7 @@ Tombol **+** di chat menerima satu foto hingga **25 MB** atau file teks UTF-8 hi
 
 ## Pembaruan aplikasi
 
-**Masih pakai 1.3.x?** Unduh dan pasang APK resmi 1.4 satu kali di atas versi lama. Jangan hapus aplikasi atau datanya. Versi **Preview** terpasang terpisah dan tidak berbagi profil maupun chat dengan versi resmi.
+**Masih pakai 1.3.x?** Unduh dan pasang APK resmi terbaru satu kali di atas versi lama. Jangan hapus aplikasi atau datanya. Versi **Preview** terpasang terpisah dan tidak berbagi profil maupun chat dengan versi resmi.
 
 1. Buka **Setelan → Pembaruan aplikasi → Cek pembaruan**.
 2. Aktifkan **Cek otomatis** dan izinkan notifikasi jika ingin diberi tahu. Saat online, Android menjadwalkan pengecekan versi sekitar 12 jam sekali. APK tidak diunduh otomatis.

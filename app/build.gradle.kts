@@ -61,8 +61,8 @@ android {
     applicationId = "com.aistudio.homeserver.thns"
     minSdk = 24
     targetSdk = 36
-    versionCode = 7
-    versionName = "1.4.0"
+    versionCode = 8
+    versionName = "1.5.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -140,6 +140,8 @@ androidComponents {
 
 val testJavaToolchains = extensions.getByType<JavaToolchainService>()
 tasks.withType<Test>().configureEach {
+  // Use Gradle's Maven Central endpoint for Robolectric SDKs as well.
+  systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
   javaLauncher.set(testJavaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
 }
 

@@ -1,5 +1,6 @@
 package com.example.ui.settings
 
+import com.example.ui.components.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
@@ -78,11 +79,15 @@ internal fun TerminalPreferences(value: AppPreferences, onChange: (AppPreference
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         SettingsGroup(tr("Tampilan", "Appearance")) {
             val font = FontFamily(androidx.compose.ui.text.font.Font(if (value.terminalFont == "fira") R.font.fira_code else R.font.jetbrains_mono))
-            Column(Modifier.fillMaxWidth().padding(12.dp).background(com.example.ui.terminal.ShellCanvas, RoundedCornerShape(12.dp)).padding(14.dp)) {
-                Text("user@server:~$ ls", fontFamily = font, color = com.example.ui.terminal.ShellAccent,
-                    fontSize = value.terminalFontSize.sp, lineHeight = (value.terminalFontSize + 7).sp)
-                Text("docs  scripts  logs", fontFamily = font, color = com.example.ui.terminal.ShellInk,
-                    fontSize = value.terminalFontSize.sp, lineHeight = (value.terminalFontSize + 7).sp)
+            Row(Modifier.fillMaxWidth().padding(12.dp).background(com.example.ui.terminal.ShellCanvas, RoundedCornerShape(16.dp)).padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("user@server:~$ ls", fontFamily = font, color = com.example.ui.terminal.ShellAccent,
+                        fontSize = value.terminalFontSize.sp, lineHeight = (value.terminalFontSize + 7).sp)
+                    Text("docs  scripts  logs", fontFamily = font, color = com.example.ui.terminal.ShellInk,
+                        fontSize = value.terminalFontSize.sp, lineHeight = (value.terminalFontSize + 7).sp)
+                }
+                if (value.terminalFontSize <= 16) CompanionArt(Pal.Terminal, Modifier.size(58.dp), value.terminalFont)
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("jetbrains" to "JetBrains Mono", "fira" to "Fira Code").forEach { (id, label) ->
@@ -117,9 +122,12 @@ internal fun TerminalPreferences(value: AppPreferences, onChange: (AppPreference
 internal fun ChatPreferences(value: AppPreferences, onChange: (AppPreferences) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         SettingsGroup(tr("Pesan", "Messages")) {
-            Text(tr("Ini contoh ukuran teks chat.", "This is a sample chat message."),
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CompanionArt(Pal.Chat, Modifier.padding(start = 12.dp, top = 12.dp).size(48.dp))
+                Text(tr("Ini contoh ukuran teks chat.", "This is a sample chat message."),
                 Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(14.dp)).padding(12.dp),
                 color = MaterialTheme.colorScheme.onPrimaryContainer, fontSize = value.chatFontSize.sp, lineHeight = (value.chatFontSize + 7).sp)
+            }
             FontSizeControl(tr("Ukuran teks", "Text size"), value.chatFontSize, 12..22, "chat_font") { onChange(value.copy(chatFontSize = it)) }
             SettingsDivider(false)
             PreferenceSwitch(tr("Tampilkan waktu", "Show timestamps"), "", value.chatTimestamps, "Waktu pesan") { onChange(value.copy(chatTimestamps = it)) }
@@ -185,13 +193,13 @@ private fun FontSizeControl(label: String, size: Int, range: IntRange, tag: Stri
 
 @Composable
 private fun PreferenceSwitch(title: String, summary: String, checked: Boolean, tag: String, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange).testTag(tag)
+    Row(Modifier.fillMaxWidth().springPress().toggleable(checked, role = Role.Switch, onValueChange = onChange).testTag(tag)
         .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium)
             if (summary.isNotEmpty()) Text(summary, color = TextSecondary, style = MaterialTheme.typography.bodySmall)
         }
-        Switch(checked, null)
+        FaceSwitch(checked)
     }
 }

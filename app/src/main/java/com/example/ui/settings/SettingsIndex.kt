@@ -1,5 +1,11 @@
 package com.example.ui.settings
 
+import com.example.ui.components.*
+import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.graphicsLayer
+import com.example.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -10,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.AltRoute
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -61,7 +68,7 @@ internal fun SettingsBar(section: String, profile: String, onBack: () -> Unit, o
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (editable) Button(onClick = onSave, enabled = canSave, shape = RoundedCornerShape(12.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), modifier = Modifier.testTag("settings_save_top")) {
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), modifier = Modifier.springPress().testTag("settings_save_top")) {
             Text(tr("Simpan", "Save"), fontWeight = FontWeight.Bold)
         }
     }
@@ -71,18 +78,29 @@ internal fun SettingsBar(section: String, profile: String, onBack: () -> Unit, o
 internal fun SettingsRow(icon: ImageVector?, title: String, tag: String, summary: String = "", value: String = "",
                          danger: Boolean = false, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).clickable(onClick = onClick).testTag(tag)
-        .padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (icon != null) Icon(icon, null, tint = if (danger) colors.error else colors.primary, modifier = Modifier.size(21.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = if (danger) colors.error else colors.onSurface, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium)
-            if (summary.isNotBlank()) Text(summary, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stackValue = maxWidth < 328.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f
+        Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).springPress().clickable(onClick = onClick).testTag(tag)
+            .padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (icon != null) Icon(icon, null, tint = when {
+                danger -> colors.error
+                tag == "app_theme_picker" -> Gold
+                tag in listOf("app_language_picker", "edit_profile_ssh", "app_license") -> Mint
+                tag in listOf("settings_chat", "edit_profile_provider", "app_notices") -> Lilac
+                tag == "settings_about" -> Coral
+                else -> colors.primary
+            }, modifier = Modifier.size(24.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, color = if (danger) colors.error else colors.onSurface, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.Medium)
+                if (summary.isNotBlank()) Text(summary, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (stackValue && value.isNotBlank()) Text(value, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            }
+            if (!stackValue && value.isNotBlank()) Text(value, color = colors.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp,
+                modifier = Modifier.widthIn(max = 132.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (!danger) Icon(Icons.Default.ChevronRight, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
         }
-        if (value.isNotBlank()) Text(value, color = colors.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp,
-            modifier = Modifier.widthIn(max = 132.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (!danger) Icon(Icons.Default.ChevronRight, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -112,7 +130,11 @@ internal fun ChoiceRow(label: String, current: String, options: List<Pair<String
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
             .padding(bottom = 16.dp).testTag("${tag}_choices")) {
-            Text(label, fontWeight = FontWeight.Bold, fontSize = 21.sp, modifier = Modifier.padding(start = 8.dp, bottom = 12.dp))
+            Row(Modifier.padding(start = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (tag == "llm_provider" || tag.startsWith("chat_") || tag == "answer_style") CompanionArt(Pal.Chat, Modifier.size(52.dp))
+                Text(label, fontWeight = FontWeight.Bold, fontSize = 21.sp)
+            }
             if (hint.isNotEmpty()) Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = 8.dp).padding(bottom = 10.dp))
             options.forEach { (id, name) ->
@@ -120,9 +142,12 @@ internal fun ChoiceRow(label: String, current: String, options: List<Pair<String
                 val tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 Surface(shape = RoundedCornerShape(14.dp), color = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("${tag}_${id.ifBlank { "default" }}")
-                        .selectable(active, role = Role.RadioButton, onClick = { expanded = false; onSelect(id) })
+                        .springPress().selectable(active, role = Role.RadioButton, onClick = { expanded = false; onSelect(id) })
                         .padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (tag == "app_theme") {
+                        if (tag == "llm_provider") {
+                            ProviderSymbol(id)
+                            Spacer(Modifier.width(14.dp))
+                        } else if (tag == "app_theme") {
                             val symbol = when (id) {
                                 "light" -> Icons.Default.LightMode
                                 "dark" -> Icons.Default.DarkMode
@@ -151,10 +176,14 @@ internal fun LazyListScope.settingsIndex(state: SettingsUiState, prefs: AppPrefe
                                          update: (AppPreferences) -> Unit, open: (String) -> Unit) {
     item("connections") {
         SettingsGroup {
-            Row(Modifier.fillMaxWidth().clickable { open("connection") }.testTag("settings_connection").padding(16.dp),
+            Row(Modifier.fillMaxWidth().springPress().clickable { open("connection") }.testTag("settings_connection").padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(46.dp).background(PrimaryBlue, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.Dns, null, tint = Color.White)
+                    val greeting = rememberGreeting(Pal.Server, Unit, true)
+                    Image(painterResource(R.drawable.homeserver_mark), null, Modifier.fillMaxSize().scale(1.43f).graphicsLayer {
+                        rotationZ = -8f * greeting.value
+                        translationY = -size.height * .04f * greeting.value
+                    })
                 }
                 Column(Modifier.weight(1f)) {
                     Text(tr("Profil server", "Server profiles"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -171,24 +200,45 @@ internal fun LazyListScope.settingsIndex(state: SettingsUiState, prefs: AppPrefe
     item("experience") {
         SettingsGroup(tr("Preferensi", "Preferences")) {
             SettingsRow(Icons.Default.Terminal, "Terminal", "settings_terminal",
-                summary = "${if (prefs.terminalFont == "fira") "Fira Code" else "JetBrains Mono"} · ${prefs.terminalFontSize} sp") { open("terminal") }
+                value = if (prefs.terminalFont == "fira") "Fira Code" else "JetBrains Mono") { open("terminal") }
             SettingsDivider()
             SettingsRow(Icons.Default.Forum, tr("Chat Hermes", "Hermes chat"), "settings_chat",
-                summary = tr("Teks dan gaya jawaban", "Text and response style")) { open("chat") }
+                value = if (prefs.chatFocused) "Server & Web" else tr("Bebas", "General")) { open("chat") }
+            SettingsDivider()
+            SettingsRow(Icons.Default.Shield, tr("Privasi & aplikasi", "Privacy & app"), "settings_about",
+                value = BuildConfig.VERSION_NAME) { open("about") }
         }
     }
     item("details") {
-        SettingsGroup {
-            SettingsRow(Icons.Default.Shield, tr("Privasi & aplikasi", "Privacy & app"), "settings_about",
-                summary = "Hermes Home · ${BuildConfig.VERSION_NAME}") { open("about") }
-            SettingsDivider()
-            val context = androidx.compose.ui.platform.LocalContext.current
-            val status = com.example.data.update.UpdateStatus
-            val revision by status.revision.collectAsState()
-            val update = remember(revision) { status.cached(context) }
-            SettingsRow(Icons.Default.SystemUpdate, tr("Pembaruan aplikasi", "App updates"), "settings_updates",
-                summary = if (update != null) tr("${update.tag} tersedia", "${update.tag} available")
-                    else tr("Cek versi dan atur notifikasi", "Check version and notifications")) { open("updates") }
+        val colors = MaterialTheme.colorScheme
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val status = com.example.data.update.UpdateStatus
+        val revision by status.revision.collectAsState()
+        val release = remember(revision) { status.cached(context) }
+        Surface(Modifier.fillMaxWidth().springPress(), shape = PanelShape, color = colors.primaryContainer) {
+            Row(Modifier.clickable { open("updates") }.testTag("settings_updates").padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CompanionArt(Pal.Gift, Modifier.size(76.dp), revision)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(tr("Pembaruan aplikasi", "App updates"), fontWeight = FontWeight.Bold, color = colors.onPrimaryContainer)
+                    Text(if (release != null) tr("${release.tag} tersedia", "${release.tag} available")
+                        else tr("Cek versi dan atur notifikasi", "Check version and notifications"),
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+                Icon(Icons.Default.ChevronRight, null, tint = colors.primary)
+            }
         }
     }
+}
+
+@Composable
+internal fun ProviderSymbol(id: String) {
+    val (symbol, ink) = when (id) {
+        "google" -> Icons.Default.AutoAwesome to Lilac
+        "openai" -> Icons.Default.Forum to Mint
+        "claude" -> Icons.Default.LightMode to Coral
+        "openrouter" -> Icons.AutoMirrored.Filled.AltRoute to Gold
+        else -> Icons.Default.Dns to MaterialTheme.colorScheme.primary
+    }
+    Icon(symbol, null, Modifier.size(25.dp), tint = ink)
 }

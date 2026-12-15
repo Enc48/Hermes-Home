@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0 (beta)
+
+- Introduce the blinking server icon, illustrated navigation and animated greetings when returning to a tab or switching sessions. Choose one of nine mascots for each server profile.
+- Refresh the dashboard, Docker list, service shortcuts, terminal controls and settings. Recognize recent commands from more shell prompts.
+- Distinguish 17 file and folder categories with new illustrations.
+- Switch configured providers from Hermes Chat. Give long replies more time and explain rate limits and quota errors.
+- Keep empty conversations out of history. Return to the same unsent draft and attachment after browsing another conversation while the app stays open.
+
 ## 1.4.0 (beta)
 
 - Add manual in-app update checks, optional 12-hour checks and Android notifications. Verify downloads and ask Android to confirm installation.

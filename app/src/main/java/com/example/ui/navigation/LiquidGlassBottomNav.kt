@@ -1,5 +1,8 @@
 package com.example.ui.navigation
 
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import com.example.R
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -14,18 +17,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.filled.Forum
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Forum
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -72,7 +62,7 @@ fun LiquidGlassBottomNav(
     selectedTab: AppTab,
     onTabSelected: (AppTab) -> Unit,
     modifier: Modifier = Modifier,
-    darkTheme: Boolean = IsDarkAppearance || selectedTab == AppTab.TERMINAL,
+    darkTheme: Boolean = IsDarkAppearance,
     animationsEnabled: Boolean = rememberNavigationAnimationsEnabled()
 ) {
     val tabs = remember { AppTab.entries }
@@ -138,11 +128,7 @@ fun LiquidGlassBottomNav(
                 }
                 .shadow(5.dp, shape, clip = false)
                 .clip(shape)
-                .background(remember(tint, darkTheme) {
-                    Brush.verticalGradient(listOf(
-                        tint.copy(alpha = .97f), tint.copy(alpha = .94f)
-                    ))
-                })
+                .background(tint)
                 .border(.7.dp, edge, shape)
                 .selectableGroup()
                 .pointerInput(motion, rtl) {
@@ -244,8 +230,6 @@ private fun GlassTab(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val color by animateColorAsState(if (selected) accent else idle, tween(if (animationsEnabled) 180 else 0), label = "${tab.tag}-color")
-    val filled = androidx.compose.animation.core.animateFloatAsState(if (selected) 1f else 0f,
-        tween(if (animationsEnabled) 160 else 0), label = "${tab.tag}-filled")
     val bounce = remember { Animatable(1f) }
     LaunchedEffect(selected, animationsEnabled) {
         if (selected && animationsEnabled) {
@@ -259,32 +243,31 @@ private fun GlassTab(
         AppTab.SETTINGS -> tr("Setelan", "Settings")
         else -> tab.title
     }
-    val outline = when (tab) {
-        AppTab.HOME -> Icons.Outlined.Home
-        AppTab.TERMINAL -> Icons.Outlined.Terminal
-        AppTab.FILES -> Icons.Outlined.FolderOpen
-        AppTab.HERMES -> Icons.Outlined.Forum
-        AppTab.SETTINGS -> Icons.Outlined.Settings
-    }
-    val fill = when (tab) {
-        AppTab.HOME -> Icons.Filled.Home
-        AppTab.TERMINAL -> Icons.Filled.Terminal
-        AppTab.FILES -> Icons.Filled.FolderOpen
-        AppTab.HERMES -> Icons.Filled.Forum
-        AppTab.SETTINGS -> Icons.Filled.Settings
+    val illustration = when (tab) {
+        AppTab.HOME -> R.drawable.tab_home
+        AppTab.TERMINAL -> R.drawable.tab_terminal
+        AppTab.FILES -> R.drawable.tab_files
+        AppTab.HERMES -> R.drawable.tab_chat
+        AppTab.SETTINGS -> R.drawable.tab_settings
     }
     Column(modifier.clip(RoundedCornerShape(14.dp))
         .then(if (focused) Modifier.border(2.dp, accent, RoundedCornerShape(14.dp)) else Modifier)
         .selectable(selected, interactionSource = interaction, indication = null, role = Role.Tab, onClick = onClick)
         .testTag(tab.tag).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Box(Modifier.size(23.dp).graphicsLayer { scaleX = bounce.value; scaleY = bounce.value }) {
-            Icon(outline, contentDescription = null, tint = color,
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 1f - filled.value })
-            Icon(fill, contentDescription = null, tint = color,
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = filled.value })
-        }
-        Spacer(Modifier.height(3.dp))
+        Image(painterResource(illustration), null, Modifier.size(28.dp).graphicsLayer {
+            val pulse = bounce.value - 1f
+            scaleX = bounce.value
+            scaleY = bounce.value
+            when (tab) {
+                AppTab.SETTINGS -> rotationZ = pulse * 240f
+                AppTab.FILES -> { translationY = -size.height * pulse; rotationZ = -pulse * 68f }
+                AppTab.HERMES -> rotationZ = pulse * 90f
+                AppTab.TERMINAL -> scaleY = 1f - pulse * .6f
+                AppTab.HOME -> translationY = -size.height * pulse
+            }
+        })
+        Spacer(Modifier.height(2.dp))
         Text(label, color = color, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = (-.15).sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }

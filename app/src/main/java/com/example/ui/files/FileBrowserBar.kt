@@ -1,12 +1,15 @@
 package com.example.ui.files
 
+import com.example.ui.components.*
+import androidx.compose.ui.semantics.selected
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -34,6 +37,7 @@ internal fun FileBrowserBar(host: String?, path: String, query: String, sort: St
     var sorting by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 5.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
+        CompanionArt(Pal.Folder, Modifier.padding(end = 10.dp).size(60.dp), path)
         Column(Modifier.weight(1f)) {
             Text(tr("Berkas", "Files"), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = colors.onBackground)
             if (host != null) Text("SFTP  ·  $host", color = colors.onSurfaceVariant, fontSize = 12.sp,
@@ -43,19 +47,20 @@ internal fun FileBrowserBar(host: String?, path: String, query: String, sort: St
             Icon(Icons.Default.History, stringResource(R.string.transfer_history), tint = colors.onSurface)
         }
         if (host != null) Box {
-            IconButton({ actions = true }, Modifier.testTag("files_actions")) {
+            IconButton({ actions = true }, Modifier.springPress().testTag("files_actions")) {
                 Box(Modifier.size(36.dp).background(colors.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
                     Icon(Icons.Default.Add, stringResource(R.string.files_actions), tint = colors.primary)
                 }
             }
-            com.example.ui.components.AppMenu(actions, { actions = false }) {
-                DropdownMenuItem(text = { Text(stringResource(R.string.new_folder)) }, enabled = path.isNotBlank(),
-                    leadingIcon = { Icon(Icons.Default.CreateNewFolder, null) },
-                    onClick = { actions = false; onFolder() }, modifier = Modifier.testTag("new_folder_button"))
-                DropdownMenuItem(text = { Text(stringResource(R.string.new_file)) }, enabled = path.isNotBlank(),
-                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.NoteAdd, null) },
-                    onClick = { actions = false; onFile() }, modifier = Modifier.testTag("new_file_button"))
-                DropdownMenuItem(text = { Text(tr("Muat ulang", "Refresh")) }, leadingIcon = { Icon(Icons.Default.Refresh, null) },
+            AppMenu(actions, { actions = false }) {
+                Row(Modifier.width(272.dp).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ArtChoice(Pal.MiniFolder, stringResource(R.string.new_folder), Modifier.testTag("new_folder_button"),
+                        enabled = path.isNotBlank()) { actions = false; onFolder() }
+                    ArtChoice(Pal.Doc, stringResource(R.string.new_file), Modifier.testTag("new_file_button"),
+                        enabled = path.isNotBlank()) { actions = false; onFile() }
+                }
+                HorizontalDivider(Modifier.padding(horizontal = 14.dp))
+                DropdownMenuItem(text = { Text(tr("Muat ulang", "Refresh")) }, leadingIcon = { Icon(Icons.Default.Refresh, null, tint = Mint) },
                     onClick = { actions = false; onReload() })
             }
         }
@@ -83,14 +88,28 @@ internal fun FileBrowserBar(host: String?, path: String, query: String, sort: St
             IconButton({ sorting = true }, Modifier.testTag("files_sort")) {
                 Icon(Icons.AutoMirrored.Filled.Sort, stringResource(R.string.files_sort), tint = colors.primary)
             }
-            com.example.ui.components.AppMenu(sorting, { sorting = false }) {
+            AppMenu(sorting, { sorting = false }) {
+                Text(tr("Urutkan berdasarkan", "Sort by"), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
                 listOf("name" to R.string.sort_name, "modified" to R.string.sort_modified, "size" to R.string.sort_size).forEach { (value, label) ->
+                    val (icon, tint) = when (value) {
+                        "name" -> Icons.Default.SortByAlpha to colors.primary
+                        "size" -> Icons.Default.Storage to Lilac
+                        else -> Icons.Default.Schedule to Gold
+                    }
                     DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { onSort(value); sorting = false },
-                        trailingIcon = { if (sort == value) Icon(Icons.Default.Check, null, tint = colors.primary) })
+                        modifier = Modifier.semantics { selected = sort == value },
+                        leadingIcon = { Icon(icon, null, tint = tint) },
+                        trailingIcon = { if (sort == value) Icon(Icons.Default.CheckCircle, null, tint = colors.primary) })
                 }
-                HorizontalDivider()
-                DropdownMenuItem(text = { Text(stringResource(R.string.hidden_files)) }, onClick = { onHidden(); sorting = false },
-                    trailingIcon = { Checkbox(hidden, null) })
+                HorizontalDivider(Modifier.padding(horizontal = 14.dp))
+                Row(Modifier.fillMaxWidth().toggleable(hidden, role = Role.Switch, onValueChange = { onHidden(); sorting = false })
+                    .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Default.Visibility, null, tint = Mint)
+                    Text(stringResource(R.string.hidden_files), Modifier.weight(1f))
+                    FaceSwitch(hidden)
+                }
             }
         }
     }

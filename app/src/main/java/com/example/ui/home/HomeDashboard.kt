@@ -1,5 +1,12 @@
 package com.example.ui.home
 
+import com.example.ui.components.*
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
+import com.example.R
+import com.example.ui.theme.IsDarkAppearance
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -61,7 +68,17 @@ internal fun HomeLayout(host: String, onSettings: () -> Unit, onRefresh: (() -> 
 @Composable
 private fun RoundIcon(icon: ImageVector, description: String? = null) {
     val colors = MaterialTheme.colorScheme
-    Box(Modifier.size(if (description == null) 32.dp else 38.dp).background(colors.surface, CircleShape)
+    if (description == null) {
+        val tint = when (icon) {
+            Icons.Default.Memory, Icons.Default.Language -> Mint
+            Icons.Default.Storage -> Lilac
+            Icons.Default.Schedule -> Gold
+            else -> colors.primary
+        }
+        Icon(icon, null, Modifier.size(22.dp), tint = tint)
+        return
+    }
+    Box(Modifier.size(38.dp).background(colors.surface, CircleShape)
         .border(1.dp, colors.outlineVariant, CircleShape), contentAlignment = Alignment.Center) {
         Icon(icon, description, Modifier.size(18.dp), tint = colors.primary)
     }
@@ -76,11 +93,11 @@ private fun Modifier.heroSurface(): Modifier {
 internal fun ConnectionHero(title: String, detail: String, action: String, connecting: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().heroSurface().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(Icons.Default.Dns, null, tint = colors.primary)
+        CompanionArt(Pal.Server, Modifier.size(102.dp), connecting)
         Text(title, color = colors.onSurface, fontSize = 23.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold)
         Text(detail, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         if (connecting) LinearProgressIndicator(Modifier.fillMaxWidth(), color = colors.primary)
-        else Button(onClick, modifier = Modifier.testTag("home_connect"),
+        else Button(onClick, modifier = Modifier.springPress().testTag("home_connect"),
             colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = colors.onPrimary)) { Text(action) }
     }
 }
@@ -90,47 +107,48 @@ internal fun ServerOverview(metrics: ServerMetrics?, updated: Long, failed: Bool
                             onTerminal: () -> Unit, docker: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().testTag("server_overview"), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        Column(Modifier.fillMaxWidth().heroSurface().padding(horizontal = 20.dp, vertical = 16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.size(40.dp).background(colors.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.Terminal, null, Modifier.size(22.dp), tint = colors.primary)
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(tr("SSH aktif", "SSH connected"), color = colors.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 19.sp)
-                    if (metrics != null) {
-                        val time = DateFormat.getTimeInstance(DateFormat.MEDIUM).format(Date(updated))
-                        Text(tr("Diperbarui $time", "Updated $time"), color = colors.onSurfaceVariant, fontSize = 12.sp, lineHeight = 16.sp)
+        val dark = IsDarkAppearance
+        val ink = if (dark) Color.White else Color(0xff123d82)
+        BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp))
+            .background(if (dark) Color(0xff283e89) else Color(0xffc7e6ff))) {
+            val compact = maxWidth < 330.dp || LocalDensity.current.fontScale > 1.2f
+            Image(painterResource(if (dark) R.drawable.sky_night else R.drawable.sky_day), null,
+                Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
+            CompanionArt(Pal.Server, Modifier.align(Alignment.BottomEnd)
+                .padding(end = if (compact) 8.dp else 34.dp, bottom = 14.dp)
+                .size(if (compact) 82.dp else 124.dp), updated)
+            Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 20.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.size(40.dp).background(Color(0xffe3eeff), CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Terminal, null, Modifier.size(22.dp), tint = Color(0xff123d82))
                     }
-                }
-                IconButton(onClick = onTerminal, modifier = Modifier.testTag("home_terminal")) {
-                    Box(Modifier.size(40.dp).background(colors.primary, CircleShape), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.NorthEast, tr("Buka Terminal", "Open Terminal"), Modifier.size(21.dp), tint = colors.onPrimary)
-                    }
-                }
-            }
-            Spacer(Modifier.height(18.dp))
-            when {
-                failed -> {
-                    Text(tr("Metrik Linux tidak tersedia.", "Linux metrics unavailable."), color = colors.onSurface, fontWeight = FontWeight.Bold)
-                    TextButton(onClick = onRefresh, modifier = Modifier.testTag("metrics_retry")) { Text(tr("Coba lagi", "Retry"), color = colors.primary) }
-                }
-                metrics == null -> {
-                    Text(tr("Membaca data server…", "Reading server metrics…"), color = colors.onSurface)
-                    Spacer(Modifier.height(14.dp))
-                    LinearProgressIndicator(Modifier.fillMaxWidth(), color = colors.primary)
-                }
-                else -> {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(tr("Penggunaan CPU", "CPU usage"), color = colors.onSurfaceVariant, fontWeight = FontWeight.Medium, fontSize = 15.sp)
-                            Text(percent(metrics.cpu), color = colors.onSurface, fontSize = 43.sp, letterSpacing = (-1.5).sp,
-                                lineHeight = 51.sp, fontWeight = FontWeight.Bold)
+                    Column(Modifier.weight(1f)) {
+                        Text(tr("SSH aktif", "SSH connected"), color = ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        if (metrics != null) {
+                            val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(updated))
+                            Text(tr("Diperbarui $time", "Updated $time"), color = ink, fontSize = 12.sp, lineHeight = 16.sp)
                         }
-                        if (metrics.cpu != null && LocalDensity.current.fontScale < 1.5f) {
-                            Box(Modifier.size(70.dp), contentAlignment = Alignment.Center) {
-                                Meter(metrics.cpu, ring = true, large = true)
-                                Icon(Icons.Default.Memory, null, Modifier.size(25.dp), tint = colors.primary)
-                            }
+                    }
+                    IconButton(onClick = onTerminal, modifier = Modifier.springPress().testTag("home_terminal")) {
+                        Icon(Icons.Default.NorthEast, tr("Buka Terminal", "Open Terminal"), Modifier.size(22.dp), tint = ink)
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+                Column(Modifier.fillMaxWidth(if (compact) .65f else .55f)) {
+                    when {
+                        failed -> {
+                            Text(tr("Metrik Linux tidak tersedia.", "Linux metrics unavailable."), color = ink, fontWeight = FontWeight.Bold)
+                            TextButton(onClick = onRefresh, modifier = Modifier.testTag("metrics_retry")) { Text(tr("Coba lagi", "Retry"), color = ink) }
+                        }
+                        metrics == null -> {
+                            Text(tr("Membaca data server…", "Reading server metrics…"), color = ink)
+                            Spacer(Modifier.height(14.dp))
+                            LinearProgressIndicator(Modifier.fillMaxWidth(), color = ink)
+                        }
+                        else -> {
+                            Text(tr("Penggunaan CPU", "CPU usage"), color = ink, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+                            Text(percent(metrics.cpu), color = ink, fontSize = if (compact) 34.sp else 43.sp,
+                                letterSpacing = (-1.5).sp, lineHeight = 51.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -158,16 +176,50 @@ internal fun ServerOverview(metrics: ServerMetrics?, updated: Long, failed: Bool
         val label = details
         if (label != null) {
             val capacity = if (label == "RAM") ram else disk
-            AlertDialog(onDismissRequest = { details = null }, title = { Text(label) }, containerColor = colors.surface,
-                text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (label == "Uptime") {
-                        Text(tr("Waktu sejak server menyala", "Time since server started"))
-                        Text(if (seconds == null) "—" else "$dayText · $clock", fontWeight = FontWeight.Bold)
-                    } else if (capacity != null) {
-                        Text(tr("Terpakai", "Used") + ": " + capacityText(capacity))
-                        Text(tr("Tersedia", "Available") + ": " + amount(capacity.totalKiB - capacity.usedKiB), fontWeight = FontWeight.Bold)
-                    } else Text("—")
-                } }, confirmButton = { TextButton({ details = null }) { Text(tr("Tutup", "Close")) } })
+            val close = { details = null }
+            FormDialog(onDismissRequest = close, modifier = Modifier.testTag("metric_detail"),
+                title = {
+                    PanelTitle(Icons.Default.Dns, label, pal = when (label) {
+                        "Disk /" -> Pal.Folder
+                        "Uptime" -> Pal.House
+                        else -> Pal.Server
+                    })
+                }, text = {
+                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (label == "Uptime") {
+                            Text(tr("Waktu sejak server menyala", "Time since server started"), color = colors.onSurfaceVariant)
+                            Column(Modifier.fillMaxWidth().background(colors.primaryContainer, FieldShape).padding(18.dp)) {
+                                Text(if (seconds == null) "—" else dayText, style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Bold, color = colors.onPrimaryContainer)
+                                Text(clock, style = MaterialTheme.typography.headlineSmall, color = colors.primary,
+                                    fontFamily = com.example.ui.theme.TerminalFont)
+                                Text(tr("Jam · Menit · Detik", "Hours · Minutes · Seconds"),
+                                    color = colors.onPrimaryContainer, style = MaterialTheme.typography.bodySmall)
+                            }
+                        } else if (capacity != null) {
+                            Row(Modifier.fillMaxWidth().background(colors.background, FieldShape).padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                Meter(capacity.fraction, ring = label == "Disk /", large = true)
+                                Column(Modifier.weight(1f)) {
+                                    Text(percent(capacity.fraction), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                                    Text(tr("Terpakai dari ", "Used out of ") + amount(capacity.totalKiB),
+                                        color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Icon(Icons.Default.PieChart, null, Modifier.size(20.dp), tint = colors.primary)
+                                Text(tr("Terpakai", "Used") + ": " + amount(capacity.usedKiB))
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Icon(Icons.Default.CheckCircle, null, Modifier.size(20.dp), tint = Mint)
+                                Text(tr("Tersedia", "Available") + ": " + amount(capacity.totalKiB - capacity.usedKiB), fontWeight = FontWeight.Bold)
+                            }
+                        } else Text("—")
+                    }
+                }, confirmButton = {
+                    FilledTonalButton(close, Modifier.fillMaxWidth().springPress(), shape = FieldShape) { Text(tr("Tutup", "Close")) }
+                }, dismissButton = {})
         }
     }
 }
@@ -189,7 +241,7 @@ internal fun MetricTile(icon: ImageVector, title: String, value: String, caption
                         action: (() -> Unit)?, mark: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxWidth().testTag(tag), shape = RoundedCornerShape(23.dp), color = colors.surface) {
-        Column(Modifier.then(if (action == null) Modifier else Modifier.clickable(onClick = action))
+        Column(Modifier.then(if (action == null) Modifier else Modifier.springPress().clickable(onClick = action))
             .padding(horizontal = 13.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 RoundIcon(icon)
@@ -237,15 +289,15 @@ private fun Meter(fraction: Float?, ring: Boolean, large: Boolean = false) {
 internal fun ServicesHeader(count: Int, failed: Boolean, enabled: Boolean, onAdd: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(23.dp)) {
-        Row(Modifier.clickable(enabled = enabled, onClick = onAdd).testTag("home_add_service")
+        Row(Modifier.springPress().clickable(enabled = enabled, onClick = onAdd).testTag("home_add_service")
             .padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             RoundIcon(Icons.Default.Language)
             Column(Modifier.weight(1f)) {
                 Text(tr("Layanan web", "Web services"), fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
                 Text(when {
                     failed -> tr("Pintasan tidak bisa dibaca.", "Unable to read shortcuts.")
-                    count == 0 -> tr("Tambah pintasan panel server", "Add a server panel shortcut")
-                    else -> tr("$count pintasan tersimpan", "$count saved shortcuts")
+                    count == 0 -> tr("Tambah pintasan untuk membuka panel server di browser HP.", "Add a shortcut to open a server dashboard in your browser.")
+                    else -> tr("$count pintasan · Ketuk panel untuk buka di browser", "$count shortcuts · Tap a panel to open in your browser")
                 }, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
             Box(Modifier.size(39.dp).background(colors.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {

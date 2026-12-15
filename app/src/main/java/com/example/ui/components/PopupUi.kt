@@ -21,7 +21,7 @@ internal val FieldShape = RoundedCornerShape(16.dp)
 internal fun AppMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     DropdownMenu(expanded, onDismissRequest, modifier = Modifier.widthIn(min = 192.dp).testTag("action_menu"),
-        shape = RoundedCornerShape(20.dp), containerColor = colors.surface,
+        shape = RoundedCornerShape(24.dp), containerColor = colors.surface,
         border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = .65f)),
         tonalElevation = 0.dp, shadowElevation = 6.dp, content = content)
 }
@@ -55,10 +55,11 @@ internal fun FormDialog(
 }
 
 @Composable
-internal fun PanelTitle(icon: ImageVector, label: String, modifier: Modifier = Modifier) {
+internal fun PanelTitle(icon: ImageVector, label: String, modifier: Modifier = Modifier, pal: Pal? = null) {
     val colors = MaterialTheme.colorScheme
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(40.dp).background(colors.primaryContainer, RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
+        if (pal != null) CompanionArt(pal, Modifier.size(54.dp))
+        else Box(Modifier.size(40.dp).background(colors.primaryContainer, RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(21.dp), tint = colors.onPrimaryContainer)
         }
         Text(label, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 24.sp, color = colors.onSurface)

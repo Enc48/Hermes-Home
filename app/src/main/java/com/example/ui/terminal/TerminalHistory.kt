@@ -1,6 +1,7 @@
 package com.example.ui.terminal
 
-import androidx.compose.foundation.clickable
+import com.example.ui.components.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -12,7 +13,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.CustomSnippet
@@ -28,7 +28,7 @@ private val commonCommands = listOf("ls", "ls -l", "ls -la", "ls -a", "pwd", "cd
     "uptime", "uname -a", "free -h", "df -h", "top", "htop", "docker ps", "docker ps -a", "docker stats",
     "docker compose ps", "docker images", "systemctl status", "tailscale status", "git status")
     .map { CustomSnippet(id = "builtin:$it", name = it, command = it) }
-private val prompt = Regex("""^(?:[\w.-]+@[\w.-]+(?::[^\r\n]*)?)?[$#%] (.+)$""")
+private val prompt = Regex("""^(?:(?:[\w.-]+@[\w.-]+(?::[^\r\n]*)?)?[$#%] |[\w.-]+@[\w.-]+ +(?:~|/)[\w./-]* +[➜➔➤❯→] +)(.+)$""")
 
 internal fun recentCommands(engine: TerminalEngine, saved: List<CustomSnippet>, ids: List<String>): List<CustomSnippet> {
     val known = (commonCommands + saved).associateBy { it.command }
@@ -60,38 +60,37 @@ internal fun TerminalHistory(session: SshTerminalSession, saved: List<CustomSnip
     LaunchedEffect(session, saved, ids) {
         recent = withContext(Dispatchers.Default) { recentCommands(session.engine, saved, ids) }
     }
-    LazyColumn(Modifier.fillMaxSize().testTag("terminal_recents"), contentPadding = PaddingValues(14.dp, 10.dp)) {
+    LazyColumn(Modifier.fillMaxSize().testTag("terminal_recents"), contentPadding = PaddingValues(vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(tr("Terakhir dipakai", "Recent commands"), Modifier.weight(1f), color = ShellInk, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CompanionArt(Pal.Terminal, Modifier.size(48.dp), session.id)
+                Text(tr("Terakhir dipakai", "Recent commands"), Modifier.weight(1f), color = ShellInk,
+                    fontSize = 16.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
                 TextButton(onClick = onBrowse) { Text(tr("Pintasan", "Snippets")) }
             }
-            Text(tr("Perintah umum dan pintasan sesi ini. Ketuk untuk meninjau.",
-                "Common commands and shortcuts from this session. Tap to review."), color = ShellMuted, fontSize = 13.sp, lineHeight = 18.sp)
-            Spacer(Modifier.height(10.dp))
+            if (!recent.isNullOrEmpty()) Text(tr("Ketuk perintah untuk meninjau sebelum disisipkan.",
+                "Tap a command to review before inserting."), color = ShellMuted, fontSize = 13.sp, lineHeight = 18.sp)
         }
         if (recent?.isEmpty() == true) item {
-            Text(tr("Belum ada perintah. Coba ketik ls lalu tekan Enter.", "No commands yet. Try typing ls and pressing Enter."),
-                color = ShellMuted, fontSize = 14.sp, modifier = Modifier.padding(vertical = 16.dp).testTag("recent_empty"))
-        }
-        items(recent.orEmpty(), key = { it.id }) { snippet ->
-            Row(Modifier.fillMaxWidth().clickable { review(snippet) }.heightIn(min = 50.dp).padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.History, null, Modifier.size(19.dp), tint = ShellAccent)
-                Column(Modifier.weight(1f)) {
-                    Text(snippet.name, color = ShellInk, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                    if (snippet.name != snippet.command) Text(snippet.command, color = ShellMuted, fontSize = 12.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Icon(Icons.Default.ChevronRight, null, Modifier.size(18.dp), tint = ShellMuted)
+            Column(Modifier.fillMaxWidth().background(ShellKey, FieldShape).padding(16.dp).testTag("recent_empty"),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(tr("Belum ada perintah yang dikenali", "No recognized commands yet"), color = ShellInk, fontWeight = FontWeight.SemiBold)
+                Text(tr("Coba jalankan ls atau pilih pintasan. Hanya perintah umum dan pintasan sesi ini yang muncul di sini.",
+                    "Try running ls or choose a snippet. Only common commands and this session’s snippets appear here."),
+                    color = ShellMuted, fontSize = 13.sp, lineHeight = 19.sp)
             }
         }
+        items(recent.orEmpty(), key = { it.id }) { snippet ->
+            CommandRow(snippet, review) { Icon(Icons.Default.ChevronRight, null, Modifier.size(20.dp), tint = ShellMuted) }
+        }
         if (session.lastConfig != null || session.isLocal) item {
-            HorizontalDivider(color = ShellKey)
-            Text(tr("Riwayat shell", "Shell history"), color = ShellInk, modifier = Modifier.padding(top = 12.dp), fontWeight = FontWeight.SemiBold)
-            Row(Modifier.fillMaxWidth()) {
-                TextButton(onPrevious, Modifier.weight(1f)) { Text(tr("↑ Sebelumnya", "↑ Previous")) }
-                TextButton(onNext, Modifier.weight(1f)) { Text(tr("↓ Berikutnya", "↓ Next")) }
+            Text(tr("Riwayat shell", "Shell history"), color = ShellInk, modifier = Modifier.padding(vertical = 8.dp), fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(onPrevious, Modifier.weight(1f).heightIn(min = 48.dp).springPress(), shape = FieldShape,
+                    contentPadding = PaddingValues(6.dp)) { Text(tr("↑ Sebelumnya", "↑ Previous")) }
+                FilledTonalButton(onNext, Modifier.weight(1f).heightIn(min = 48.dp).springPress(), shape = FieldShape,
+                    contentPadding = PaddingValues(6.dp)) { Text(tr("↓ Berikutnya", "↓ Next")) }
             }
         }
     }

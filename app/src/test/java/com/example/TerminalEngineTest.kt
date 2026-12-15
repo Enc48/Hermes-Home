@@ -34,6 +34,16 @@ class TerminalEngineTest {
         assertEquals(emptyList<String>(), recent())
     }
 
+    @Test fun decoratedPromptOnlyMatchesCompleteKnownCommands() {
+        val engine = TerminalEngine {}
+        engine.resize(80, 24)
+        engine.feed("\u001b[32mdemo@lab\u001b[0m ~ ➜ ls\r\n")
+        engine.feed("demo@lab ~/src ➜  git status\r\ndemo@lab ~ ➜ ls private\r\n")
+        engine.feed("output ➜ pwd\r\n➜ date\r\ndemo@lab ~ ➜ uptime")
+        val recent = com.example.ui.terminal.recentCommands(engine, emptyList(), emptyList())
+        assertEquals(listOf("git status", "ls"), recent.map { it.command })
+    }
+
     @Test fun columnsTabsAndCrLfStayAligned() {
         val engine = TerminalEngine {}
         engine.resize(80, 24)

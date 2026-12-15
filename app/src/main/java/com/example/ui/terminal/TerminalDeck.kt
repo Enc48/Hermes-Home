@@ -1,5 +1,6 @@
 package com.example.ui.terminal
 
+import com.example.ui.components.*
 import android.view.KeyEvent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -185,30 +186,59 @@ internal fun SnippetTray(snippets: List<CustomSnippet>, onReview: (CustomSnippet
     onEdit: (CustomSnippet?) -> Unit, onDelete: (CustomSnippet) -> Unit) {
     var query by remember { mutableStateOf("") }
     val filtered = snippets.filter { it.name.contains(query, true) || it.command.contains(query, true) }
-    Column(Modifier.fillMaxSize()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextField(query, { query = it }, placeholder = { Text(tr("Cari perintah", "Search commands"), fontSize = 14.sp) },
-                singleLine = true, modifier = Modifier.weight(1f), leadingIcon = { Icon(Icons.Default.Search, null) })
-            IconButton({ onEdit(null) }, Modifier.testTag("add_terminal_snippet")) { Icon(Icons.Default.Add, tr("Tambah perintah", "Add command"), tint = ShellAccent) }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(query, { query = it }, shape = FieldShape,
+                placeholder = { Text(tr("Cari perintah", "Search commands"), fontSize = 14.sp) },
+                colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = ShellKey, unfocusedContainerColor = ShellKey),
+                singleLine = true, modifier = Modifier.weight(1f).testTag("snippet_search"), leadingIcon = { Icon(Icons.Default.Search, null) },
+                trailingIcon = if (query.isEmpty()) null else ({
+                    IconButton({ query = "" }) { Icon(Icons.Default.Close, tr("Hapus pencarian", "Clear search")) }
+                }))
+            FilledIconButton({ onEdit(null) }, Modifier.size(50.dp).springPress().testTag("add_terminal_snippet"), shape = FieldShape) {
+                Icon(Icons.Default.Add, tr("Tambah perintah", "Add command"))
+            }
         }
         if (filtered.isEmpty()) Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Icon(Icons.Default.DataObject, null, tint = ShellMuted, modifier = Modifier.size(36.dp))
+            CompanionArt(Pal.Terminal, Modifier.size(72.dp))
             Text(if (snippets.isEmpty()) tr("Belum ada perintah", "No saved commands") else tr("Perintah tidak ditemukan", "No matching commands"), color = ShellMuted)
             TextButton({ onEdit(null) }) { Text(tr("Buat perintah", "Create command")) }
-        } else LazyColumn(Modifier.weight(1f)) {
+        } else LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp), contentPadding = PaddingValues(bottom = 6.dp)) {
             items(filtered, key = { it.id }) { snippet ->
-                Row(Modifier.fillMaxWidth().clickable { onReview(snippet) }.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
-                        Text(snippet.name, fontWeight = FontWeight.SemiBold, color = ShellInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(snippet.command, color = ShellMuted, fontSize = 12.sp, fontFamily = TerminalFont, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                CommandRow(snippet, onReview) {
                     if (!snippet.isDefault) {
                         IconButton({ onEdit(snippet) }) { Icon(Icons.Default.Edit, tr("Ubah", "Edit") + " ${snippet.name}", tint = ShellMuted) }
                         IconButton({ onDelete(snippet) }) { Icon(Icons.Default.Delete, tr("Hapus", "Delete") + " ${snippet.name}", tint = ShellMuted) }
-                    }
+                    } else Icon(Icons.Default.ChevronRight, null, Modifier.size(20.dp), tint = ShellMuted)
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun CommandRow(snippet: CustomSnippet, review: (CustomSnippet) -> Unit, actions: @Composable RowScope.() -> Unit) {
+    val icon = when (snippet.command.substringBefore(" --")) {
+        "df -h" -> Icons.Default.Storage
+        "free -h" -> Icons.Default.Memory
+        "uptime" -> Icons.Default.Schedule
+        "docker ps", "docker ps -a" -> Icons.Default.ViewInAr
+        "uname -a" -> Icons.Default.Dns
+        else -> Icons.Default.Terminal
+    }
+    Row(Modifier.fillMaxWidth().springPress().clip(FieldShape).background(ShellKey).clickable { review(snippet) }
+        .heightIn(min = 48.dp).padding(start = 10.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(36.dp).background(ShellSelected, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(20.dp), tint = ShellAccent)
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 5.dp)) {
+            if (snippet.name != snippet.command) Text(snippet.name, fontWeight = FontWeight.SemiBold, color = ShellInk,
+                fontSize = 14.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(snippet.command, color = if (snippet.name == snippet.command) ShellInk else ShellMuted,
+                fontSize = 13.sp, lineHeight = 18.sp, fontFamily = TerminalFont, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        actions()
     }
 }

@@ -1,5 +1,6 @@
 package com.example.ui.files
 
+import com.example.ui.components.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -47,8 +48,9 @@ fun FolderBreadcrumbs(path: String, onNavigate: (String) -> Unit) {
             Icon(Icons.Default.Edit, stringResource(R.string.go_to_folder), Modifier.size(19.dp), tint = colors.onSurfaceVariant)
         }
     }
-    if (edit) AlertDialog(onDismissRequest = { edit = false }, title = { Text(stringResource(R.string.go_to_folder)) },
-        text = { OutlinedTextField(draft, { draft = it }, label = { Text(stringResource(R.string.folder_path)) }, singleLine = true, modifier = Modifier.testTag("files_path_input")) },
-        confirmButton = { TextButton(enabled = draft.startsWith("/") && '\u0000' !in draft, onClick = { onNavigate(draft.trimEnd('/').ifBlank { "/" }); edit = false }) { Text(stringResource(R.string.open)) } },
+    if (edit) FormDialog(onDismissRequest = { edit = false },
+        title = { PanelTitle(Icons.Default.Folder, stringResource(R.string.go_to_folder), pal = Pal.Folder) },
+        text = { OutlinedTextField(draft, { draft = it }, label = { Text(stringResource(R.string.folder_path)) }, singleLine = true, shape = FieldShape, modifier = Modifier.fillMaxWidth().testTag("files_path_input")) },
+        confirmButton = { Button(modifier = Modifier.springPress(), shape = FieldShape, enabled = draft.startsWith("/") && '\u0000' !in draft, onClick = { onNavigate(draft.trimEnd('/').ifBlank { "/" }); edit = false }) { Text(stringResource(R.string.open)) } },
         dismissButton = { TextButton(onClick = { edit = false }) { Text(stringResource(R.string.cancel)) } })
 }

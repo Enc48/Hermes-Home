@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.hermes.HermesApiClient
 import com.example.data.model.ConnectionProfile
+import com.example.data.model.HostMascot
 import com.example.data.model.ServerConfig
 import com.example.data.model.LlmProvider
 import com.example.data.model.LlmProviderSettings
@@ -22,6 +23,7 @@ data class SettingsUiState(
     val profiles: List<ConnectionProfile> = emptyList(),
     val activeProfileId: String = ConnectionProfile.PROFILE_HOME_ID,
     val profileName: String = "",
+    val profileMascot: HostMascot = HostMascot.HOUSE,
     val host: String = "",
     val portText: String = "22",
     val user: String = "",
@@ -35,6 +37,8 @@ data class SettingsUiState(
     val llmProviders: Map<String, LlmProviderSettings> = emptyMap(),
     val isTestingSsh: Boolean = false,
     val sshTestResult: Pair<Boolean, String>? = null,
+    val isCheckingAccess: Boolean = false,
+    val accessResult: Pair<Boolean, String>? = null,
     val isTestingHermes: Boolean = false,
     val hermesTestResult: Pair<Boolean, String>? = null,
     val isDetectingModels: Boolean = false,
@@ -70,6 +74,36 @@ class SettingsViewModel(
 
     private val _uiState = MutableStateFlow(SettingsUiState())
     private var hermesTestGeneration = 0
+    private var providerBeforeSetup: ServerConfig? = null
+    private var pendingCheck: kotlinx.coroutines.Job? = null
+
+    private fun stopChecks() {
+        hermesTestGeneration++
+        pendingCheck?.cancel()
+        pendingCheck = null
+        _uiState.update { it.copy(isCheckingAccess = false, isTestingHermes = false,
+            accessResult = null, hermesTestResult = null, hermesKeyVisible = false) }
+    }
+
+    // Opening an unconfigured provider from Chat is temporary until the user taps Save.
+    fun beginProviderSetup(provider: LlmProvider) {
+        if (providerBeforeSetup == null) providerBeforeSetup = _uiState.value.buildServerConfig()
+        selectProvider(provider)
+    }
+
+    fun leaveProviderPage() {
+        stopChecks()
+        val previous = providerBeforeSetup ?: return
+        providerBeforeSetup = null
+        _uiState.update { it.withProviderFields(previous) }
+    }
+
+    private fun SettingsUiState.withProviderFields(config: ServerConfig) = copy(
+        hermesProvider = config.hermesProvider, llmProviders = config.llmProviders,
+        hermesUrl = config.hermesBaseUrl, hermesKey = config.hermesApiKey, hermesModel = config.hermesModel,
+        hermesKeyVisible = false, detectedModels = emptyList(), isDetectingModels = false,
+        isTestingHermes = false, isCheckingAccess = false, hermesTestResult = null, accessResult = null)
+
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
     init {
@@ -77,6 +111,8 @@ class SettingsViewModel(
     }
 
     fun loadData() {
+        providerBeforeSetup = null
+        stopChecks()
         val loadedProfiles = encryptedStorage.loadProfiles()
         val activeId = encryptedStorage.getActiveProfileId()
         val active = loadedProfiles.find { it.id == activeId } ?: loadedProfiles.firstOrNull() ?: ConnectionProfile.defaultHomeProfile()
@@ -86,6 +122,7 @@ class SettingsViewModel(
                 profiles = loadedProfiles,
                 activeProfileId = active.id,
                 profileName = active.name,
+                profileMascot = active.mascot,
                 host = active.config.sshHost,
                 portText = active.config.sshPort.toString(),
                 user = active.config.sshUser,
@@ -97,6 +134,10 @@ class SettingsViewModel(
                 llmProviders = active.config.llmProviders
             )
         }
+    }
+
+    fun updateProfileMascot(mascot: HostMascot) {
+        _uiState.update { it.copy(profileMascot = mascot) }
     }
 
     fun updateProfileName(name: String) {
@@ -112,12 +153,20 @@ class SettingsViewModel(
         }
         val profiles = encryptedStorage.loadProfiles()
         val selected = profiles.find { it.id == activeId } ?: return
+        val previous = _uiState.value.activeProfile.config
+        if (previous == selected.config) {
+            _uiState.update { it.copy(profiles = profiles) }
+            return
+        }
+        leaveProviderPage()
         _uiState.update { current ->
-            if (current.activeProfile.config == selected.config) current.copy(profiles = profiles)
-            else current.copy(profiles = profiles, hermesModel = selected.config.hermesModel,
-                hermesProvider = selected.config.hermesProvider, hermesUrl = selected.config.hermesBaseUrl,
-                hermesKey = selected.config.hermesApiKey, llmProviders = selected.config.llmProviders,
-                hermesKeyVisible = false, hermesTestResult = null, detectedModels = emptyList())
+            // Keep edits to other providers if Chat just changed the active model.
+            val prior = previous.withCurrentProviderSaved().llmProviders
+            val drafts = current.buildServerConfig().llmProviders.filter { (id, entry) ->
+                id != selected.config.hermesProvider && entry != prior[id]
+            }
+            val updated = selected.config.copy(llmProviders = selected.config.llmProviders + drafts)
+            current.withProviderFields(updated).copy(profiles = profiles)
         }
     }
 
@@ -142,11 +191,17 @@ class SettingsViewModel(
     }
 
     fun updateHermesUrl(url: String) {
+        if (pendingCheck != null || _uiState.value.accessResult != null) stopChecks()
         _uiState.update { it.copy(hermesUrl = url, hermesTestResult = null, detectedModels = emptyList()) }
     }
 
     fun updateHermesKey(key: String) {
+        if (pendingCheck != null || _uiState.value.accessResult != null) stopChecks()
         _uiState.update { it.copy(hermesKey = key, hermesTestResult = null, detectedModels = emptyList()) }
+    }
+
+    fun hideHermesKey() {
+        _uiState.update { it.copy(hermesKeyVisible = false) }
     }
 
     fun toggleHermesKeyVisibility() {
@@ -154,18 +209,13 @@ class SettingsViewModel(
     }
 
     fun updateHermesModel(model: String) {
+        if (pendingCheck != null || _uiState.value.accessResult != null) stopChecks()
         _uiState.update { it.copy(hermesModel = model, hermesTestResult = null) }
     }
 
     fun selectProvider(provider: LlmProvider) {
-        hermesTestGeneration++
-        _uiState.update { current ->
-            val next = current.buildServerConfig().selectProvider(provider)
-            current.copy(hermesProvider = next.hermesProvider, llmProviders = next.llmProviders,
-                hermesUrl = next.hermesBaseUrl, hermesKey = next.hermesApiKey, hermesModel = next.hermesModel,
-                hermesKeyVisible = false, detectedModels = emptyList(), hermesTestResult = null,
-                isDetectingModels = false, isTestingHermes = false)
-        }
+        stopChecks()
+        _uiState.update { current -> current.withProviderFields(current.buildServerConfig().selectProvider(provider)) }
     }
 
     fun clearStatusMessage() {
@@ -178,6 +228,7 @@ class SettingsViewModel(
 
         // Auto-save current draft before switching
         val currentDraft = state.activeProfile.copy(
+            mascot = state.profileMascot,
             name = state.profileName.ifBlank { "Profil ${state.activeProfileId}" },
             config = state.buildServerConfig()
         )
@@ -192,6 +243,7 @@ class SettingsViewModel(
                 profiles = reloaded,
                 activeProfileId = newId,
                 profileName = switched.name,
+                profileMascot = switched.mascot,
                 host = switched.config.sshHost,
                 portText = switched.config.sshPort.toString(),
                 user = switched.config.sshUser,
@@ -212,6 +264,7 @@ class SettingsViewModel(
 
     fun saveNewProfile(
         name: String,
+        mascot: HostMascot,
         host: String,
         portText: String,
         user: String,
@@ -228,6 +281,7 @@ class SettingsViewModel(
             return false
         }
         val currentDraft = state.activeProfile.copy(
+            mascot = state.profileMascot,
             name = state.profileName.ifBlank { "Profil ${state.activeProfileId}" },
             config = state.buildServerConfig()
         )
@@ -237,6 +291,7 @@ class SettingsViewModel(
         val newProfile = ConnectionProfile(
             id = newId,
             name = cleanName,
+            mascot = mascot,
             config = state.buildServerConfig().copy(
                 sshHost = cleanHost,
                 sshPort = port,
@@ -256,6 +311,7 @@ class SettingsViewModel(
                 profiles = reloaded,
                 activeProfileId = newId,
                 profileName = newProfile.name,
+                profileMascot = newProfile.mascot,
                 host = newProfile.config.sshHost,
                 portText = newProfile.config.sshPort.toString(),
                 user = newProfile.config.sshUser,
@@ -286,6 +342,7 @@ class SettingsViewModel(
                 profiles = remaining,
                 activeProfileId = nextId,
                 profileName = next.name,
+                profileMascot = next.mascot,
                 host = next.config.sshHost,
                 portText = next.config.sshPort.toString(),
                 user = next.config.sshUser,
@@ -307,16 +364,19 @@ class SettingsViewModel(
         val state = _uiState.value
         val config = state.buildServerConfig()
         val updatedProfile = state.activeProfile.copy(
+            mascot = state.profileMascot,
             name = state.profileName.ifBlank { "Profil ${state.activeProfileId}" },
             config = config
         )
         encryptedStorage.saveProfile(updatedProfile)
         encryptedStorage.saveConfig(config)
+        providerBeforeSetup = null
         val reloaded = encryptedStorage.loadProfiles()
 
         _uiState.update {
             it.copy(
                 profiles = reloaded,
+                hermesKeyVisible = false,
                 statusMessage = "Kredensial '${updatedProfile.name}' berhasil disimpan ke Keystore!"
             )
         }
@@ -328,6 +388,7 @@ class SettingsViewModel(
         val state = _uiState.value
         val config = state.buildServerConfig()
         val currentDraft = state.activeProfile.copy(
+            mascot = state.profileMascot,
             name = state.profileName.ifBlank { "Profil ${state.activeProfileId}" },
             config = config
         )
@@ -344,6 +405,7 @@ class SettingsViewModel(
                     profiles = importedList,
                     activeProfileId = first.id,
                     profileName = first.name,
+                    profileMascot = first.mascot,
                     host = first.config.sshHost,
                     portText = first.config.sshPort.toString(),
                     user = first.config.sshUser,
@@ -398,24 +460,26 @@ class SettingsViewModel(
         }
     }
 
-    fun testHermesEndpoint() {
-        val state = _uiState.value
-        if (state.isTestingHermes) return
-        val cfg = state.buildServerConfig()
-        _uiState.update { it.copy(isTestingHermes = true, hermesTestResult = null) }
-        val generation = ++hermesTestGeneration
+    fun testHermesEndpoint() = checkProvider(accessOnly = false)
+    fun checkModelAccess() = checkProvider(accessOnly = true)
 
-        viewModelScope.launch {
-            val result = hermesClient.testConnection(cfg)
+    private fun checkProvider(accessOnly: Boolean) {
+        val state = _uiState.value
+        if (state.isTestingHermes || state.isCheckingAccess) return
+        val cfg = state.buildServerConfig()
+        val generation = ++hermesTestGeneration
+        _uiState.update { it.copy(isCheckingAccess = accessOnly, isTestingHermes = !accessOnly,
+            hermesKeyVisible = false, accessResult = if (accessOnly) null else it.accessResult, hermesTestResult = null) }
+        pendingCheck = viewModelScope.launch {
+            val result = if (accessOnly) hermesClient.checkModelAccess(cfg) else hermesClient.testConnection(cfg)
             if (generation != hermesTestGeneration) return@launch
-            if (_uiState.value.buildServerConfig() != cfg) {
-                _uiState.update { it.copy(isTestingHermes = false) }
-                return@launch
-            }
-            result.onSuccess { msg ->
-                _uiState.update { it.copy(isTestingHermes = false, hermesTestResult = Pair(true, msg)) }
-            }.onFailure { err ->
-                _uiState.update { it.copy(isTestingHermes = false, hermesTestResult = Pair(false, "Error: ${err.localizedMessage}")) }
+            pendingCheck = null
+            val status = result.fold({ true to it }, { false to (it.localizedMessage ?: "Koneksi gagal") })
+            _uiState.update { current ->
+                val valid = current.activeProfileId == state.activeProfileId && current.buildServerConfig() == cfg
+                current.copy(isCheckingAccess = false, isTestingHermes = false,
+                    accessResult = if (accessOnly) status.takeIf { valid } else current.accessResult,
+                    hermesTestResult = status.takeIf { valid && !accessOnly })
             }
         }
     }

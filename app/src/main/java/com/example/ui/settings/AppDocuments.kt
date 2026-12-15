@@ -1,5 +1,6 @@
 package com.example.ui.settings
 
+import com.example.ui.components.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -17,8 +18,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.components.FixedListDialog
-import com.example.ui.components.PanelTitle
 import com.example.ui.i18n.tr
 
 internal enum class AppDocument(val asset: String, val tag: String, val icon: ImageVector) {
@@ -51,7 +50,7 @@ internal fun DocumentReader(doc: AppDocument, text: String?, close: () -> Unit) 
     FixedListDialog(close) {
         Column(Modifier.fillMaxWidth().heightIn(max = 720.dp).testTag("document_reader").padding(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
-                PanelTitle(doc.icon, doc.label(), Modifier.weight(1f))
+                PanelTitle(doc.icon, doc.label(), Modifier.weight(1f), Pal.Book)
                 IconButton(close, Modifier.testTag("close_document")) { Icon(Icons.Default.Close, tr("Tutup", "Close")) }
             }
             val scroll = rememberScrollState()

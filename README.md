@@ -12,22 +12,24 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/knxxy205/Hermes-Home/releases/download/v1.4.0-beta.1/Hermes-Home-v1.4.0-beta.1.apk"><img src="image/v1.4/download.png" width="200" alt="Download the signed Hermes Home v1.4.0-beta.1 APK" /></a><br />
-  <sub><a href="https://github.com/knxxy205/Hermes-Home/releases/tag/v1.4.0-beta.1">v1.4.0-beta.1 · Release notes &amp; checksum</a>　·　Android 7.0+　·　<a href="LICENSE">GPL-3.0-only</a></sub>
+  <a href="https://github.com/knxxy205/Hermes-Home/releases/download/v1.5.0-beta.1/Hermes-Home-v1.5.0-beta.1.apk"><img src="image/v1.4/download.png" width="200" alt="Download the signed Hermes Home v1.5.0-beta.1 APK" /></a><br />
+  <sub><a href="https://github.com/knxxy205/Hermes-Home/releases/tag/v1.5.0-beta.1">v1.5.0-beta.1 · Release notes &amp; checksum</a>　·　Android 7.0+　·　<a href="LICENSE">GPL-3.0-only</a></sub>
 </p>
 
 <p align="center">
   <a href="#quick-start">Quick start</a>　·　<a href="docs/user-guide.md">User guide</a>　·　<a href="CHANGELOG.md">Changelog</a>　·　<a href="https://knxxy205.github.io/hermes-home-website/">Website</a>　·　<a href="https://github.com/knxxy205/Hermes-Home/issues">Report a bug</a>
 </p>
 
-## What’s new in 1.4
+## What’s new in 1.5
+
+Choose a mascot for each server, spot file types by their icons and switch providers inside Hermes Chat. Open an older conversation, then tap **New chat** to return to your unsent draft.
 
 <p align="center">
-  <img src="image/v1.4/home.png" width="30%" alt="Home showing CPU, RAM, disk usage, uptime and Docker container count" />
+  <img src="image/v1.5/home.png" width="30%" alt="Home showing CPU, RAM, disk usage, uptime and Docker container count" />
   &nbsp;
-  <img src="image/v1.4/terminal.png" width="30%" alt="Interactive Android shell with arrow keys, modifiers and function keys" />
+  <img src="image/v1.5/terminal.png" width="30%" alt="Terminal with saved commands" />
   &nbsp;
-  <img src="image/v1.4/files.png" width="28.7%" alt="SFTP folder with breadcrumbs, search, files and an upload action" />
+  <img src="image/v1.5/files.png" width="28.7%" alt="SFTP folder with breadcrumbs, search, files and an upload action" />
 </p>
 
 | Open | What you can do |
@@ -44,14 +46,14 @@
 <p align="center">
   <img src="image/v1.4/connect.png" width="30%" alt="New connection dialog with separate SSH and local shell options" />
   &nbsp;
-  <img src="image/v1.4/chat.png" width="28.7%" alt="A disk-space question with a command to review before running" />
+  <img src="image/v1.5/chat.png" width="28.7%" alt="Hermes Chat welcome screen with suggested questions" />
   &nbsp;
-  <img src="image/v1.4/settings.png" width="30%" alt="Server profiles, appearance, language, privacy and updates in Settings" />
+  <img src="image/v1.5/settings.png" width="30%" alt="Server profiles, appearance, language, privacy and updates in Settings" />
 </p>
 
 </details>
 
-<sub>These are 1.4 test renders in Indonesian, with sample hosts, metrics, files and conversations. Tap a screen to enlarge it.</sub>
+<sub>These screens use sample data. The connection dialog is from 1.4. Tap a screen to enlarge it.</sub>
 
 ## Quick start
 
@@ -77,7 +79,7 @@ Open a text file in **Files → Ask Hermes**. Check the draft and destination, r
 
 ## Updating an existing installation
 
-**Coming from 1.3.x?** Install the signed 1.4 APK once over your existing GitHub beta. Keep the old app installed and keep its data. **Preview** is a separate app and does not share profiles or chats with the release.
+**Coming from 1.3.x?** Install the latest signed APK once over your existing GitHub beta. Keep the old app installed and keep its data. **Preview** is a separate app and does not share profiles or chats with the release.
 
 1. Open **Settings → App updates → Check for updates**.
 2. For notifications, enable **Automatic checks** and allow notifications. Android schedules a version check roughly every 12 hours while online. It does not download APKs in the background.
@@ -111,7 +113,7 @@ The debug build installs as **Hermes Home Preview**. [Build outputs](docs/user-g
 - File downloads need the app process to remain alive. Folder downloads and nonempty-folder deletion are not supported.
 - Android power restrictions and network changes can interrupt sessions. A physical-device upgrade retaining existing profiles and chats still needs verification.
 
-The 1.4 candidate passed **134 JVM tests** and **11 Python tests** locally. Building the instrumentation APK is not the same as running it on a phone. [Release workflow](https://github.com/knxxy205/Hermes-Home/actions/workflows/release-beta.yml) · [Full testing notes](docs/user-guide.md#beta-limitations)
+[Release workflow](https://github.com/knxxy205/Hermes-Home/actions/workflows/release-beta.yml) · [Full testing notes](docs/user-guide.md#beta-limitations)
 
 ---
 

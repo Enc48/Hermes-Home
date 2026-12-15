@@ -1,5 +1,6 @@
 package com.example.ui.terminal
 
+import com.example.ui.components.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -91,10 +92,20 @@ internal fun SessionPanel(sessions: List<SshTerminalSession>, current: SshTermin
 @Composable
 internal fun TerminalMenuRow(icon: ImageVector, label: String, modifier: Modifier = Modifier, danger: Boolean = false, onSelect: () -> Unit) {
     val color = if (danger) MaterialTheme.colorScheme.error else ShellInk
-    Row(modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onSelect)
-        .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Icon(icon, null, tint = if (danger) color else ShellAccent, modifier = Modifier.size(20.dp))
-        Text(label, color = color, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    val accent = when {
+        danger -> color
+        icon == Icons.Default.ClearAll -> ShellTheme.tertiary
+        else -> ShellAccent
+    }
+    Row(modifier.fillMaxWidth().springPress().clip(FieldShape)
+        .background(if (danger) color.copy(alpha = .09f) else ShellKey)
+        .clickable(onClick = onSelect).heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(34.dp).background(accent.copy(alpha = .11f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = accent, modifier = Modifier.size(19.dp))
+        }
+        Text(label, Modifier.weight(1f), color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        if (icon == Icons.Default.Terminal || icon == Icons.Default.Edit || icon == Icons.Default.Tune)
+            Icon(Icons.Default.ChevronRight, null, tint = ShellMuted, modifier = Modifier.size(18.dp))
     }
 }
