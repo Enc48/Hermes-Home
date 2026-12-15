@@ -24,7 +24,7 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-internal fun ChatHistory(sessions: List<HermesChatSession>?, currentId: String, onDismiss: () -> Unit,
+internal fun ChatHistory(sessions: List<HermesChatSession>?, currentId: String, canStartNew: Boolean, onDismiss: () -> Unit,
     onNew: () -> Unit, onSelect: (HermesChatSession) -> Unit, onDelete: (HermesChatSession) -> Unit) {
     val colors = MaterialTheme.colorScheme
     var query by remember { mutableStateOf("") }
@@ -34,8 +34,8 @@ internal fun ChatHistory(sessions: List<HermesChatSession>?, currentId: String, 
     FixedListDialog(onDismiss) {
         Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Riwayat chat", "Chat history"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            IconButton(onNew, Modifier.testTag("start_new_chat_button")) {
-                Icon(Icons.Default.Add, tr("Obrolan baru", "New chat"), tint = colors.primary)
+            IconButton(onNew, Modifier.testTag("start_new_chat_button"), enabled = canStartNew) {
+                Icon(Icons.Default.Add, tr("Obrolan baru", "New chat"), tint = if (canStartNew) colors.primary else colors.onSurface.copy(alpha = .38f))
             }
             IconButton(onDismiss) { Icon(Icons.Default.Close, tr("Tutup", "Close")) }
         }

@@ -26,13 +26,13 @@ Use HTTPS for public AI endpoints. Plain HTTP is restricted to local/private des
 
 On 1.4.0 and later open **Settings → App updates → Check for updates**. To get notified of new versions, enable **Automatic checks** and allow notifications. Android schedules these checks roughly every 12 hours when online. Only version metadata is fetched automatically. Tap **Download update**, allow installs from this app if Android requests it, then tap **Install** and confirm in the system installer. The app checks the SHA-256 digest, package, version, minimum Android version and signing identity before handing off the APK. Save terminal work first: updating may stop running sessions.
 
-Versions before 1.4.0 need one manual install of the signed 1.4.0 beta from Releases to get the updater. Preview and regular releases are separate channels; a normal release is not a Preview update.
+Versions before 1.4.0 need one manual install of the latest signed APK from Releases to get the updater. Preview and regular releases are separate channels; a normal release is not a Preview update.
 
 Install the next correctly signed release APK **over the existing GitHub app**. Keep the old app installed and do not clear its data. Android can retain its profiles, local preferences, and conversation history when an update uses the same application ID and signing identity.
 
 | Build | Package | Intended use |
 | --- | --- | --- |
-| Signed GitHub release | `com.aistudio.homeserver.thns` | Updates the existing GitHub beta when signed with its original key. The 1.4.0 source uses version code 7, following 1.3.2 (6). |
+| Signed GitHub release | `com.aistudio.homeserver.thns` | Updates the existing GitHub beta when signed with its original key. The 1.5.0 source uses version code 8, following 1.4.0 (7). |
 | Local debug/compact preview | `com.aistudio.homeserver.thns.preview` | Installs alongside the release for testing. It does not update or share private data with the main app. |
 
 Two launcher icons mean both packages are installed. Updating the main app does not automatically merge data created in the preview. Export/import connection profiles if needed, and verify the main app before removing a preview. If Android reports a signature conflict, do not uninstall the existing app to bypass it; obtain the candidate signed with the original release identity.

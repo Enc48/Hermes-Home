@@ -1,5 +1,7 @@
 package com.example.ui.home
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -193,25 +195,58 @@ private fun Services(vault: EncryptedStorage, target: ServerConfig) {
         var secure by remember(original) { mutableStateOf(original.https) }
         val link = ServiceLink(name.trim(), port.toIntOrNull() ?: 0, secure)
         val address = link.address(target.sshHost)
+        val colors = MaterialTheme.colorScheme
+        val badPort = port.isNotEmpty() && link.port !in 1..65535
+        val duplicate = link in (items - original)
         FormDialog(onDismissRequest = { editing = null }, modifier = Modifier.testTag("service_dialog"),
-            title = { PanelTitle(Icons.Default.Link, tr("Pintasan layanan", "Service shortcut")) },
-            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(name, { name = it.take(48) }, modifier = Modifier.fillMaxWidth(), shape = FieldShape, singleLine = true, label = { Text(tr("Nama", "Name")) })
-                OutlinedTextField(port, { port = it.filter(Char::isDigit).take(5) }, modifier = Modifier.fillMaxWidth(), shape = FieldShape, singleLine = true, label = { Text("Port") },
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("HTTPS", modifier = Modifier.weight(1f))
-                    Switch(secure, { secure = it })
+            title = { PanelTitle(Icons.Default.Link, tr("Pintasan layanan", "Service shortcut"), pal = Pal.Cloud) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(tr("Buka panel yang sudah berjalan di server ini lewat browser HP. Gunakan jaringan lokal atau VPN yang terhubung ke server.",
+                    "Open an existing server dashboard in your browser. Connect to the server’s network or VPN first."), color = colors.onSurfaceVariant)
+                OutlinedTextField(name, { name = it.take(48) }, modifier = Modifier.fillMaxWidth().testTag("service_name"),
+                    shape = FieldShape, singleLine = true, label = { Text(tr("Nama", "Name")) },
+                    placeholder = { Text(tr("Contoh: AdGuard Home", "Example: AdGuard Home")) })
+                OutlinedTextField(port, { port = it.filter(Char::isDigit).take(5) }, modifier = Modifier.fillMaxWidth().testTag("service_port"),
+                    shape = FieldShape, singleLine = true, label = { Text("Port") }, placeholder = { Text(tr("Contoh: 3000", "Example: 3000")) },
+                    isError = badPort, keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (https in listOf(false, true)) {
+                        val chosen = https == secure
+                        Surface(onClick = { secure = https }, shape = FieldShape,
+                            color = if (chosen) colors.primaryContainer else colors.background,
+                            contentColor = if (chosen) colors.primary else colors.onSurfaceVariant,
+                            modifier = Modifier.weight(1f).springPress().semantics { selected = chosen }) {
+                            Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+                                if (chosen) Icon(Icons.Default.CheckCircle, null, Modifier.size(18.dp))
+                                Text(if (https) "HTTPS" else "HTTP", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                 }
-                Surface(shape = FieldShape, color = MaterialTheme.colorScheme.background) {
-                    Text(address ?: target.sshHost, Modifier.fillMaxWidth().padding(12.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Surface(shape = FieldShape, color = colors.background) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(20.dp), tint = colors.primary)
+                        Column(Modifier.weight(1f)) {
+                            Text(if (address == null) tr("Server", "Server") else tr("Alamat di browser", "Browser address"),
+                                style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                            Text(address ?: target.sshHost, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
                 }
+                val error = when {
+                    badPort -> tr("Masukkan port 1–65535.", "Enter a port from 1 to 65535.")
+                    port.isNotEmpty() && address == null -> tr("Periksa alamat server.", "Check the server address.")
+                    duplicate -> tr("Pintasan ini sudah ada.", "This shortcut already exists.")
+                    else -> null
+                }
+                if (error != null) Text(error, color = colors.error, style = MaterialTheme.typography.bodySmall)
                 if (original in items) TextButton(enabled = !saving, onClick = { save(items - original) }) {
                     Text(tr("Hapus pintasan", "Remove shortcut"), color = MaterialTheme.colorScheme.error)
                 }
             } }, confirmButton = {
-                Button(shape = FieldShape, enabled = !saving && link.name.isNotBlank() && address != null && link !in (items - original),
+                Button(shape = FieldShape, enabled = !saving && link.name.isNotBlank() && address != null && !duplicate,
                     onClick = { save(if (original in items) items.map { if (it == original) link else it } else items + link) }) {
                     Text(tr("Simpan", "Save"))
                 }

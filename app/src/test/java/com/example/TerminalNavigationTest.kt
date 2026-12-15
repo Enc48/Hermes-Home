@@ -26,7 +26,9 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [28], qualifiers = "w393dp-h800dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TerminalNavigationTest {
-    @get:Rule val compose = createComposeRule()
+    // Queue profile-load continuations instead of recomposing on the IO worker.
+    @OptIn(ExperimentalTestApi::class)
+    @get:Rule val compose = createComposeRule(kotlinx.coroutines.test.StandardTestDispatcher())
 
     @OptIn(ExperimentalRoborazziApi::class)
     private fun capture(name: String) = compose.onRoot().captureRoboImage(
@@ -54,6 +56,7 @@ class TerminalNavigationTest {
             compose.onNodeWithTag("tab_terminal").assertIsSelected()
             compose.onNodeWithTag("close_terminal_preferences").performClick()
             compose.onNodeWithTag("configure_terminal_host").performClick()
+            compose.onNodeWithTag("choose_host_mascot").assertIsDisplayed()
             compose.onNodeWithTag("settings_test_ssh").assertIsDisplayed()
             compose.runOnIdle { back.onBackPressed() }
             compose.onNodeWithTag("tab_terminal").assertIsSelected()

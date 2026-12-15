@@ -61,8 +61,8 @@ android {
     applicationId = "com.aistudio.homeserver.thns"
     minSdk = 24
     targetSdk = 36
-    versionCode = 7
-    versionName = "1.4.0"
+    versionCode = 8
+    versionName = "1.5.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -140,6 +140,10 @@ androidComponents {
 
 val testJavaToolchains = extensions.getByType<JavaToolchainService>()
 tasks.withType<Test>().configureEach {
+  // Shared GitHub runners can hit Maven Central's rate limit on large Android SDK jars.
+  if (System.getenv("GITHUB_ACTIONS") == "true") {
+    systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+  }
   javaLauncher.set(testJavaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
 }
 

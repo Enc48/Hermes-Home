@@ -1,16 +1,16 @@
 package com.example
 
+import com.example.ui.components.*
+import androidx.compose.foundation.layout.aspectRatio
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -29,14 +29,12 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Home
 import com.example.ui.home.HomeScreen
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Security
@@ -67,12 +65,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.filled.Forum
-import androidx.compose.material3.Surface
 import androidx.activity.SystemBarStyle
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -82,20 +77,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.foundation.Image
-import androidx.compose.ui.res.painterResource
 import com.example.data.hermes.ChatMessage
 import com.example.data.hermes.HermesApiClient
 import com.example.data.security.BiometricAuthHelper
 import com.example.data.security.EncryptedStorage
 import com.example.data.sftp.SftpManager
-import com.example.data.ssh.SshTerminalManager
 import com.example.data.ssh.TerminalConnectionState
 import com.example.data.worker.ServerHealthWorker
 import com.example.ui.files.FilesScreen
@@ -103,15 +94,8 @@ import com.example.ui.hermes.HermesChatScreen
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.terminal.TerminalScreen
 import com.example.ui.theme.BurntOrange
-import com.example.ui.theme.BurntOrangeBadgeBg
-import com.example.ui.theme.BurntOrangeBorder
-import com.example.ui.theme.BurntOrangePillBg
 import com.example.ui.theme.MyApplicationTheme
-import com.example.ui.theme.NavyCardBorder
 import com.example.ui.theme.NavyDarkBackground
-import com.example.ui.theme.NavyDarkBorder
-import com.example.ui.theme.NavyDarkCard
-import com.example.ui.theme.NavyDarkSurface
 import com.example.ui.theme.TerminalGreen
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -234,21 +218,21 @@ fun VaultLockScreen(onUnlockRequested: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(Modifier.weight(1.3f))
-            Box(Modifier.size(98.dp).clip(RoundedCornerShape(30.dp)).background(com.example.ui.theme.PrimaryBlue)) {
-                Image(painterResource(R.drawable.homeserver_mark), "Hermes Home", Modifier.fillMaxSize().scale(1.6f))
-            }
-            Spacer(Modifier.height(24.dp))
+            var greeting by remember { mutableStateOf(0) }
+            CompanionArt(Pal.Guard, Modifier.widthIn(max = 320.dp).fillMaxWidth().aspectRatio(320f / 264f)
+                .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null, onClickLabel = tr("Sapa Hermes", "Greet Hermes")) { greeting++ }, greeting)
+            Spacer(Modifier.height(20.dp))
             Text(buildAnnotatedString {
                 append("Hermes ")
                 withStyle(SpanStyle(color = BurntOrange)) { append("Home") }
             }, color = TextPrimary, fontSize = titleSize,
                 fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp, textAlign = TextAlign.Center)
             Spacer(Modifier.height(10.dp))
-            Text(tr("Server pribadi, dalam genggaman.\nBuka dengan sidik jari atau PIN perangkat.", "Your server, in your hand.\nUnlock with your fingerprint or device PIN."),
-                color = TextSecondary, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center)
+            Text(tr("Server pribadi, dalam genggaman.", "Your server, in your hand."),
+                color = TextSecondary, fontSize = 16.sp, lineHeight = 22.sp, textAlign = TextAlign.Center)
             Spacer(Modifier.height(24.dp))
-            Row(Modifier.clip(RoundedCornerShape(50)).background(NavyDarkCard).border(1.dp, NavyDarkBorder, RoundedCornerShape(50))
-                .padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Security, null, tint = TerminalGreen, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(tr("Profil koneksi terenkripsi", "Encrypted connection profiles"), color = TextPrimary,
@@ -256,7 +240,10 @@ fun VaultLockScreen(onUnlockRequested: () -> Unit) {
             }
             Spacer(Modifier.height(32.dp))
             Spacer(Modifier.weight(1f))
-            Button(onClick = onUnlockRequested, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("unlock_vault_button"),
+            Text(tr("Buka dengan sidik jari atau PIN perangkat.", "Unlock with your fingerprint or device PIN."),
+                color = TextSecondary, fontSize = 14.sp, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(16.dp))
+            Button(onClick = onUnlockRequested, modifier = Modifier.fillMaxWidth().springPress().heightIn(min = 56.dp).testTag("unlock_vault_button"),
                 shape = RoundedCornerShape(20.dp), colors = ButtonDefaults.buttonColors(containerColor = BurntOrange, contentColor = MaterialTheme.colorScheme.onPrimary)) {
                 Icon(Icons.Default.Lock, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(24.dp))
                 Spacer(Modifier.width(8.dp))
@@ -316,6 +303,7 @@ fun MainContentScreen() {
     val pageTransition = updateTransition(selectedTab, label = "main-tab-pages")
     var settingsSection by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("app") }
     var settingsOrigin by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<AppTab?>(null) }
+    var providerToConfigure by remember { mutableStateOf<com.example.data.model.LlmProvider?>(null) }
     var settingsEntry by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("app") }
     fun openSettingsDetail(section: String) {
         settingsEntry = section
@@ -357,10 +345,11 @@ fun MainContentScreen() {
     val darkAppearance = IsDarkAppearance
     var navigationHeight by remember { mutableStateOf(84.dp) }
     val activity = context as? androidx.activity.ComponentActivity
-    DisposableEffect(terminalActive, darkAppearance) {
+    val shellVisible = terminalActive && terminalExpanded
+    DisposableEffect(shellVisible, darkAppearance) {
         activity?.enableEdgeToEdge(
-            statusBarStyle = if (terminalActive || darkAppearance) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, 0xff101722.toInt()),
-            navigationBarStyle = if (terminalActive || darkAppearance) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, 0xff101722.toInt())
+            statusBarStyle = if (shellVisible || darkAppearance) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, 0xff101722.toInt()),
+            navigationBarStyle = if (shellVisible || darkAppearance) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, 0xff101722.toInt())
         )
         if (android.os.Build.VERSION.SDK_INT >= 29) {
             activity?.window?.isNavigationBarContrastEnforced = false
@@ -408,7 +397,7 @@ fun MainContentScreen() {
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        containerColor = if (terminalActive) com.example.ui.terminal.ShellCanvas else NavyDarkBackground,
+        containerColor = if (shellVisible) com.example.ui.terminal.ShellCanvas else NavyDarkBackground,
         contentWindowInsets = WindowInsets.statusBars
     ) { innerPadding ->
         Box(
@@ -417,7 +406,7 @@ fun MainContentScreen() {
                 .padding(innerPadding)
         ) {
             Box(Modifier.fillMaxSize()) {
-            if (rememberVisited(AppTab.HOME, selectedTab)) Box(Modifier.fillMaxSize()
+            if (rememberVisited(AppTab.HOME, selectedTab)) CompanionPage(navigationAnimations && selectedTab == AppTab.HOME, Modifier.fillMaxSize()
                 .navigationPage(AppTab.HOME, pageTransition, navigationAnimations)
                 .navigationContentPadding(navigationHeight, WindowInsets.ime)) {
                 HomeScreen(terminalManager, serverConfig, encryptedStorage, selectedTab == AppTab.HOME,
@@ -425,11 +414,11 @@ fun MainContentScreen() {
                     onTerminal = { command -> commandToReview = command; openTerminal++; selectedTab = AppTab.TERMINAL })
             }
             // Keep Terminal alive: SSH session, PTY buffer, and scroll NEVER disconnect on tab change
-            Box(
+            CompanionPage(navigationAnimations && selectedTab == AppTab.TERMINAL,
                 modifier = Modifier
                     .fillMaxSize()
                     .navigationPage(AppTab.TERMINAL, pageTransition, navigationAnimations)
-                    .background(com.example.ui.terminal.ShellCanvas)
+                    .background(if (terminalExpanded) com.example.ui.terminal.ShellCanvas else NavyDarkBackground)
                     .then(if (terminalExpanded) Modifier.windowInsetsPadding(WindowInsets.ime).navigationBarsPadding()
                           else Modifier.navigationContentPadding(navigationHeight, WindowInsets.ime))
             ) {
@@ -450,7 +439,7 @@ fun MainContentScreen() {
                 )
             }
 
-            if (rememberVisited(AppTab.FILES, selectedTab)) Box(
+            if (rememberVisited(AppTab.FILES, selectedTab)) CompanionPage(navigationAnimations && selectedTab == AppTab.FILES,
                 modifier = Modifier
                     .fillMaxSize()
                     .navigationPage(AppTab.FILES, pageTransition, navigationAnimations)
@@ -479,7 +468,7 @@ fun MainContentScreen() {
                 )
             }
 
-            if (rememberVisited(AppTab.HERMES, selectedTab)) Box(
+            if (rememberVisited(AppTab.HERMES, selectedTab)) CompanionPage(navigationAnimations && selectedTab == AppTab.HERMES,
                 modifier = Modifier
                     .fillMaxSize()
                     .navigationPage(AppTab.HERMES, pageTransition, navigationAnimations)
@@ -503,11 +492,12 @@ fun MainContentScreen() {
                     preferences = preferences,
                     onOpenSettings = { openSettingsDetail("chat") },
                     onOpenConnectionSettings = { openSettingsDetail("provider") },
+                    onConfigureProvider = { providerToConfigure = it; openSettingsDetail("provider") },
                     onPreferencesUpdated = preferencesStore::update
                 )
             }
 
-            if (rememberVisited(AppTab.SETTINGS, selectedTab)) Box(
+            if (rememberVisited(AppTab.SETTINGS, selectedTab)) CompanionPage(navigationAnimations && selectedTab == AppTab.SETTINGS,
                 modifier = Modifier
                     .fillMaxSize()
                     .navigationPage(AppTab.SETTINGS, pageTransition, navigationAnimations)
@@ -527,6 +517,8 @@ fun MainContentScreen() {
                         { selectedTab = origin; settingsOrigin = null; settingsSection = "app" }
                     },
                     externalConfig = serverConfig,
+                    requestedProvider = providerToConfigure,
+                    onProviderHandled = { providerToConfigure = null },
                     onConfigUpdated = { updatedConfig ->
                         serverConfig = updatedConfig
                         profileRevision++

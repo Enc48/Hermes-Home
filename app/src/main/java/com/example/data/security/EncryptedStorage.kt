@@ -8,6 +8,7 @@ import android.util.Base64
 import com.example.data.hermes.ChatMessage
 import com.example.data.hermes.HermesChatSession
 import com.example.data.model.ConnectionProfile
+import com.example.data.model.HostMascot
 import com.example.data.model.ServerConfig
 import com.example.data.model.CustomSnippet
 import com.example.data.model.ServiceLink
@@ -186,7 +187,8 @@ class EncryptedStorage(context: Context) {
                     hermesProvider = prefs.getString("${PREFIX_PROFILE}${id}_hermes_provider", "custom") ?: "custom",
                     llmProviders = decodeProviders(decrypt(prefs.getString("${PREFIX_PROFILE}${id}_llm_providers", "") ?: ""))
                 )
-                result.add(ConnectionProfile(id = id, name = name, config = config))
+                val mascot = HostMascot.resolve(prefs.getString("${PREFIX_PROFILE}${id}_mascot", null), name, config.sshHost)
+                result.add(ConnectionProfile(id = id, name = name, config = config, mascot = mascot))
             }
         }
 
@@ -204,6 +206,7 @@ class EncryptedStorage(context: Context) {
     fun saveProfile(profile: ConnectionProfile) {
         prefs.edit()
             .putString("${PREFIX_PROFILE}${profile.id}_name", profile.name)
+            .putString("${PREFIX_PROFILE}${profile.id}_mascot", profile.mascot.id)
             .putString("${PREFIX_PROFILE}${profile.id}_ssh_host", encrypt(profile.config.sshHost))
             .putInt("${PREFIX_PROFILE}${profile.id}_ssh_port", profile.config.sshPort)
             .putString("${PREFIX_PROFILE}${profile.id}_ssh_user", encrypt(profile.config.sshUser))
@@ -326,6 +329,7 @@ class EncryptedStorage(context: Context) {
     }
 
     fun saveChatSession(session: HermesChatSession) {
+        if (session.conversationMessages().isEmpty()) return
         try {
             val root = JSONObject().apply {
                 put("id", session.id)
@@ -417,7 +421,14 @@ class EncryptedStorage(context: Context) {
                 updatedAt = updatedAt,
                 messages = messages
             )
-            if (stored.trimStart().startsWith("{")) saveChatSession(session)
+            // Migrating a record while browsing history must not select it or reorder the index.
+            if (stored.trimStart().startsWith("{")) {
+                val key = "$PREFIX_HERMES_SESSION$sessionId"
+                runCatching {
+                    val ciphertext = encrypt(raw)
+                    if (prefs.getString(key, null) == stored) prefs.edit().putString(key, ciphertext).apply()
+                }
+            }
             session
         } catch (e: Exception) {
             null
@@ -428,7 +439,7 @@ class EncryptedStorage(context: Context) {
         val ids = getChatSessionIds()
         val list = mutableListOf<HermesChatSession>()
         for (id in ids) {
-            loadChatSession(id)?.let { list.add(it) }
+            loadChatSession(id)?.takeIf { it.conversationMessages().isNotEmpty() }?.let { list.add(it) }
         }
         return list.sortedByDescending { it.updatedAt }
     }
@@ -447,21 +458,13 @@ class EncryptedStorage(context: Context) {
 
     fun getActiveOrLatestChatSession(): HermesChatSession {
         val activeId = getActiveChatSessionId()
-        if (!activeId.isNullOrBlank()) {
+        // An empty selection means the user explicitly opened a draft. No draft ID is indexed.
+        if (activeId == "") return HermesChatSession()
+        if (activeId != null) {
             val session = loadChatSession(activeId)
-            if (session != null) return session
+            if (session != null) return if (session.conversationMessages().isEmpty()) HermesChatSession() else session
         }
-        val allSessions = loadChatSessions()
-        if (allSessions.isNotEmpty()) {
-            return allSessions.first()
-        }
-        return createDefaultChatSession()
-    }
-
-    fun createDefaultChatSession(): HermesChatSession {
-        val session = HermesChatSession()
-        saveChatSession(session)
-        return session
+        return loadChatSessions().firstOrNull() ?: HermesChatSession()
     }
 
     // Scope shortcuts to an SSH destination, including when a terminal is on a non-default host.
@@ -581,6 +584,7 @@ class EncryptedStorage(context: Context) {
                 val obj = JSONObject().apply {
                     put("id", p.id)
                     put("name", p.name.removeEmojis().trim().ifBlank { p.name })
+                    put("mascot", p.mascot.id)
                     put("sshHost", p.config.sshHost)
                     put("sshPort", p.config.sshPort)
                     put("sshUser", p.config.sshUser)
@@ -650,7 +654,8 @@ class EncryptedStorage(context: Context) {
                     hermesProvider = obj.optString("hermesProvider", "custom"),
                     llmProviders = decodeProviders(obj.optJSONObject("llmProviders")?.toString().orEmpty())
                 )
-                importedProfiles.add(ConnectionProfile(id = id, name = name, config = config))
+                val mascot = HostMascot.resolve(obj.optString("mascot"), name, config.sshHost)
+                importedProfiles.add(ConnectionProfile(id = id, name = name, config = config, mascot = mascot))
             }
 
             if (importedProfiles.isEmpty()) {

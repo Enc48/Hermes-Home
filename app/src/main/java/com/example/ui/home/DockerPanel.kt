@@ -1,5 +1,7 @@
 package com.example.ui.home
 
+import androidx.compose.foundation.background
+import com.example.ui.components.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
@@ -21,8 +23,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.example.data.ssh.DockerContainer
 import com.example.data.ssh.SshTerminalSession
 import com.example.ui.i18n.tr
-import com.example.ui.theme.TerminalGreen
-import com.example.ui.theme.TerminalYellow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
@@ -83,21 +83,24 @@ internal fun DockerOverview(containers: List<DockerContainer>?, failed: Boolean,
             }
         }
     }
-    if (showAll) com.example.ui.components.FixedListDialog(onDismiss = { showAll = false }) {
+    if (showAll) FixedListDialog(onDismiss = { showAll = false }) {
         Column(Modifier.fillMaxWidth().testTag("docker_list")) {
             Row(Modifier.padding(start = 14.dp).testTag("docker_header"), verticalAlignment = Alignment.CenterVertically) {
-                Text("Docker · $total", Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                CompanionArt(Pal.Server, Modifier.size(56.dp))
+                Column(Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 12.dp)) {
+                    Text("Docker · $total", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    if (containers != null) Text(tr("$running aktif · ${total - running} tidak aktif",
+                        "$running running · ${total - running} not running"), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
                 IconButton({ showAll = false }) { Icon(Icons.Default.Close, tr("Tutup", "Close")) }
             }
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).testTag("docker_rows"),
-                overscrollEffect = null, contentPadding = PaddingValues(bottom = 12.dp)) {
+                overscrollEffect = null, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (failed) item { Text(tr("Docker tidak bisa dibaca. Cek layanan dan izin akun SSH.",
                     "Docker unavailable. Check the service and SSH account permissions."), Modifier.padding(16.dp)) }
                 else if (containers != null && containers.isEmpty()) item { Text(caption, Modifier.padding(16.dp)) }
-                else itemsIndexed(containers.orEmpty()) { index, container ->
-                    if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = colors.outlineVariant)
-                    ContainerRow(container)
-                }
+                else itemsIndexed(containers.orEmpty()) { _, container -> ContainerRow(container) }
             }
         }
     }
@@ -106,7 +109,6 @@ internal fun DockerOverview(containers: List<DockerContainer>?, failed: Boolean,
 @Composable
 private fun ContainerRow(item: DockerContainer) {
     val colors = MaterialTheme.colorScheme
-    val running = item.state == "running"
     val caption = when (item.state) {
         "running" -> tr("Aktif", "Running")
         "exited" -> tr("Berhenti", "Stopped")
@@ -118,27 +120,27 @@ private fun ContainerRow(item: DockerContainer) {
         else -> item.state.take(24)
     }
     val tint = when (item.state) {
-        "running" -> TerminalGreen
-        "restarting", "paused" -> TerminalYellow
+        "running" -> Mint
+        "restarting", "paused" -> Gold
         "dead" -> colors.error
         else -> colors.onSurfaceVariant
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Icon(Icons.Default.ViewInAr, null, Modifier.size(21.dp), tint = colors.primary)
-        Column(Modifier.weight(1f)) {
-            Text(item.name, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold,
-                softWrap = true)
-            Text(item.image, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
-                softWrap = true)
+    Column(Modifier.fillMaxWidth().background(colors.background, FieldShape).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Default.ViewInAr, null, Modifier.size(18.dp), tint = colors.primary)
+            Text(item.name, Modifier.weight(1f), fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.background(tint.copy(alpha = .10f), FieldShape).padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(when (item.state) {
+                    "running" -> Icons.Default.PlayCircle
+                    "restarting" -> Icons.Default.Refresh
+                    "paused" -> Icons.Default.PauseCircle
+                    else -> Icons.Default.StopCircle
+                }, null, Modifier.size(14.dp), tint = tint)
+                Text(caption, color = colors.onSurface, style = MaterialTheme.typography.labelMedium, modifier = Modifier.widthIn(max = 90.dp))
+            }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Icon(if (running) Icons.Default.PlayCircle else when (item.state) {
-                "restarting" -> Icons.Default.Refresh
-                "paused" -> Icons.Default.PauseCircle
-                else -> Icons.Default.StopCircle
-            }, null, Modifier.size(14.dp), tint = tint)
-            Text(caption, color = tint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.widthIn(max = 96.dp))
-        }
+        Text(item.image, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, softWrap = true)
     }
 }

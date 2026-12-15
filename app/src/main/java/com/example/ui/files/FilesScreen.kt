@@ -1,6 +1,8 @@
 package com.example.ui.files
 import androidx.compose.ui.graphics.asImageBitmap
 
+import com.example.ui.components.*
+import androidx.compose.material3.HorizontalDivider
 import android.content.Context
 import android.net.Uri
 import android.widget.Toast
@@ -31,8 +33,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
-import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -40,7 +40,6 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.FileUpload
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Info
@@ -52,7 +51,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -73,7 +71,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.heightIn
@@ -88,7 +85,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.model.ServerConfig
 import com.example.data.sftp.RemoteFileItem
 import com.example.data.sftp.SftpManager
-import com.example.ui.components.TailHarnessCard
 import com.example.ui.theme.BurntOrange
 import com.example.ui.theme.BurntOrangeBadgeBg
 import com.example.ui.theme.BurntOrangeBorder
@@ -605,7 +601,7 @@ fun FilesScreen(
     itemToInspect?.let { item ->
         AlertDialog(
             onDismissRequest = { itemToInspect = null },
-            title = { Text(if (item.isDirectory) "Informasi folder" else "Informasi file", fontWeight = FontWeight.Bold) },
+            title = { FileTitle(item, if (item.isDirectory) tr("Informasi folder", "Folder details") else tr("Informasi file", "File information")) },
             text = {
                 SelectionContainer {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -634,7 +630,7 @@ fun FilesScreen(
             containerColor = NavyDarkCard,
             titleContentColor = TextPrimary,
             shape = RoundedCornerShape(28.dp),
-            title = { Text(tr("Buat folder baru", "Create folder"), fontWeight = FontWeight.Bold) },
+            title = { PanelTitle(Icons.Default.Description, tr("Buat folder baru", "Create folder"), pal = Pal.MiniFolder) },
             text = {
                 OutlinedTextField(
                     value = newFolderName,
@@ -680,7 +676,7 @@ fun FilesScreen(
             containerColor = NavyDarkCard,
             titleContentColor = TextPrimary,
             shape = RoundedCornerShape(28.dp),
-            title = { Text(tr("Buat file baru", "Create file"), fontWeight = FontWeight.Bold) },
+            title = { PanelTitle(Icons.Default.Description, tr("Buat file baru", "Create file"), pal = Pal.Doc) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
@@ -745,7 +741,7 @@ fun FilesScreen(
             containerColor = NavyDarkCard,
             titleContentColor = TextPrimary,
             shape = RoundedCornerShape(28.dp),
-            title = { Text(tr("Ganti nama", "Rename"), fontWeight = FontWeight.Bold) },
+            title = { FileTitle(renameItem, tr("Ganti nama", "Rename")) },
             text = {
                 OutlinedTextField(
                     value = renameNewName,
@@ -979,6 +975,14 @@ private fun FileGroup(label: String, count: Int) {
 }
 
 @Composable
+private fun FileTitle(item: RemoteFileItem, title: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        FileArt(FileCategory.of(item), Modifier.size(48.dp))
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
 private fun FileInfoDetail(label: String, value: String) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(label, color = TextSecondary, fontSize = 12.sp)
@@ -1006,20 +1010,14 @@ fun FileItemCard(
     val formattedDate = remember(item.modifiedTime, locale, timeZone) { item.formattedDate }
     val formattedSize = remember(item.sizeBytes, item.isDirectory) { item.formattedSize }
 
-    val icon: ImageVector = when {
-        item.isDirectory -> Icons.Default.Folder
-        item.extension in listOf("sh", "py", "js", "ts", "json", "yml", "yaml", "c", "cpp", "go") -> Icons.Default.Code
-        item.extension in listOf("txt", "md", "log", "conf", "env") -> Icons.Default.Description
-        else -> Icons.AutoMirrored.Filled.InsertDriveFile
-    }
-
+    val category = remember(item.name, item.isDirectory, item.permissions, item.extension) { FileCategory.of(item) }
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(14.dp)
-    Row(Modifier.fillMaxWidth().clip(shape).background(if (isSelected) colors.primaryContainer else colors.surface)
+    val shape = RoundedCornerShape(18.dp)
+    Row(Modifier.fillMaxWidth().springPress().clip(shape).background(if (isSelected) colors.primaryContainer else colors.surface)
         .combinedClickable(onClick = onOpen, onLongClick = onLongClick).testTag("file_item_${item.name}")
         .heightIn(min = 64.dp).padding(start = 12.dp, end = 2.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, Modifier.size(26.dp), tint = if (item.isDirectory) colors.primary else colors.onSurfaceVariant)
+        FileArt(category, Modifier.size(42.dp))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(item.name, color = colors.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
@@ -1056,6 +1054,16 @@ fun FileItemCard(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false }
             ) {
+                Row(Modifier.width(254.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FileArt(category, Modifier.size(42.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(item.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(item.path, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                HorizontalDivider(Modifier.padding(horizontal = 14.dp))
                 DropdownMenuItem(
                     text = { Text(if (item.isDirectory) tr("Buka folder", "Open folder") else tr("Lihat isi file", "Preview file"), color = TextPrimary) },
                     leadingIcon = {
@@ -1068,7 +1076,7 @@ fun FileItemCard(
                 )
                 DropdownMenuItem(
                     text = { Text(tr("Informasi file", "File information"), color = TextPrimary) },
-                    leadingIcon = { Icon(Icons.Default.Info, null, tint = TextSecondary) },
+                    leadingIcon = { Icon(Icons.Default.Info, null, tint = Mint) },
                     onClick = { menuExpanded = false; onInfo() }
                 )
                 if (!item.isDirectory) {
@@ -1086,17 +1094,18 @@ fun FileItemCard(
                 DropdownMenuItem(
                     text = { Text(tr("Ganti nama", "Rename"), color = TextPrimary) },
                     leadingIcon = {
-                        Icon(Icons.Default.DriveFileRenameOutline, contentDescription = null, tint = TextSecondary)
+                        Icon(Icons.Default.DriveFileRenameOutline, contentDescription = null, tint = Gold)
                     },
                     onClick = {
                         menuExpanded = false
                         onRename()
                     }
                 )
+                HorizontalDivider(Modifier.padding(horizontal = 14.dp))
                 DropdownMenuItem(
-                    text = { Text(tr("Hapus", "Delete"), color = TerminalRed) },
+                    text = { Text(tr("Hapus", "Delete"), color = colors.error) },
                     leadingIcon = {
-                        Icon(Icons.Default.Delete, contentDescription = null, tint = TerminalRed)
+                        Icon(Icons.Default.Delete, contentDescription = null, tint = colors.error)
                     },
                     onClick = {
                         menuExpanded = false

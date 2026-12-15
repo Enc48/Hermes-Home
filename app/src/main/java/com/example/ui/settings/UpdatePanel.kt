@@ -1,5 +1,6 @@
 package com.example.ui.settings
 
+import com.example.ui.components.*
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -21,8 +22,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.data.update.*
-import com.example.ui.components.FieldShape
-import com.example.ui.components.PanelTitle
 import com.example.ui.i18n.tr
 import java.util.Locale
 import kotlinx.coroutines.*
@@ -91,7 +90,7 @@ internal fun UpdatePanel(active: Boolean, client: AppUpdates = remember { AppUpd
                     release != null -> tr("Update tersedia", "Update available")
                     checked && error == null -> tr("Belum ada update", "No updates available")
                     else -> if (previewBuild) "Hermes Home Preview" else "Hermes Home"
-                })
+                }, pal = Pal.Gift)
                 Text(tr("Terpasang: ", "Installed: ") + BuildConfig.VERSION_NAME + " (${BuildConfig.VERSION_CODE})",
                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 if (release != null && file != null) {

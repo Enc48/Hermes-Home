@@ -1,5 +1,8 @@
 package com.example.ui.hermes
 
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.isActive
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -90,6 +93,9 @@ import java.util.Locale
 import com.example.ui.i18n.tr
 import java.util.UUID
 
+// Keep one unsent conversation in memory while the user reads older chats.
+private data class UnsentChat(val id: String, val createdAt: Long, val text: String, val upload: ChatUpload?)
+
 @Composable
 fun HermesChatScreen(
     hermesClient: HermesApiClient,
@@ -103,6 +109,7 @@ fun HermesChatScreen(
     preferences: AppPreferences = AppPreferences(),
     onOpenSettings: () -> Unit = {},
     onOpenConnectionSettings: () -> Unit = onOpenSettings,
+    onConfigureProvider: (LlmProvider) -> Unit = { onOpenConnectionSettings() },
     onPreferencesUpdated: (AppPreferences) -> Unit = {},
     attachment: Pair<String, String>? = null,
     onRemoveAttachment: () -> Unit = {},
@@ -115,7 +122,8 @@ fun HermesChatScreen(
 
     var inputText by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var followReply by remember { mutableStateOf(true) }
-    var isSending by remember { mutableStateOf(false) }
+    var pendingReply by remember { mutableStateOf<Job?>(null) }
+    val isSending = pendingReply != null
     var isRunningServerCommand by remember { mutableStateOf(false) }
     var sessionLoaded by remember { mutableStateOf(false) }
     var modelPicker by remember { mutableStateOf(false) }
@@ -132,7 +140,8 @@ fun HermesChatScreen(
     var createdAt by remember { mutableStateOf(System.currentTimeMillis()) }
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val colors = MaterialTheme.colorScheme
-    var picked by remember(currentSessionId, attachment) { mutableStateOf<ChatUpload?>(null) }
+    var unsent by remember { mutableStateOf<UnsentChat?>(null) }
+    var picked by remember(attachment) { mutableStateOf<ChatUpload?>(null) }
     var picking by remember { mutableStateOf(false) }
     val upload = remember(attachment, picked) { attachment?.let { ChatUpload.Document(it.first, it.second) } ?: picked }
     val pick = rememberUploadPicker({ picked = it }, { picking = it })
@@ -188,8 +197,11 @@ fun HermesChatScreen(
         }
     }
 
+    val canStartNew = !busy && messages.any { it.isSubmittedPrompt }
+
     fun autoSaveCurrentSession() {
-        val firstUserMsg = messages.firstOrNull { it.role == "user" }?.content?.trim()
+        val firstPrompt = messages.firstOrNull { it.isSubmittedPrompt } ?: return
+        val firstUserMsg = firstPrompt.content.trim().takeIf { it.isNotEmpty() }
         val derivedTitle = when {
             firstUserMsg != null -> {
                 val clean = firstUserMsg.substringBefore('\n')
@@ -246,31 +258,28 @@ fun HermesChatScreen(
     fun selectSession(session: HermesChatSession) {
         showHistorySheet = false
         if (session.id == currentSessionId) return
-        currentSessionId = session.id
-        createdAt = session.createdAt
+        val openingDraft = session.messages.isEmpty()
+        if (!openingDraft && messages.none { it.isSubmittedPrompt } && currentSessionTitle == "Obrolan Baru") {
+            unsent = UnsentChat(currentSessionId, createdAt, inputText, upload)
+        }
+        val draft = if (openingDraft) unsent else null
+        if (openingDraft) unsent = null
+        currentSessionId = draft?.id ?: session.id
+        createdAt = draft?.createdAt ?: session.createdAt
         currentSessionTitle = session.title
-        encryptedStorage?.setActiveChatSessionId(session.id)
-        inputText = ""
+        encryptedStorage?.setActiveChatSessionId(if (openingDraft) "" else session.id)
+        inputText = draft?.text.orEmpty()
         commandMenu = false
+        suggestCommands = false
         onRemoveAttachment()
+        picked = draft?.upload
         messages.clear()
         messages.addAll(session.conversation())
     }
 
     fun startNewChatSession() {
-        showHistorySheet = false
-        if (messages.isEmpty()) {
-            inputText = ""
-            replying = null
-            removeUpload()
-            commandMenu = false
-            suggestCommands = false
-            return
-        }
-        // Messages are saved on mutation. Never re-save a deleted or unchanged session here.
-        val session = HermesChatSession()
-        encryptedStorage?.saveChatSession(session)
-        selectSession(session)
+        if (!canStartNew || messages.none { it.isSubmittedPrompt }) return
+        selectSession(HermesChatSession())
     }
 
     LaunchedEffect(encryptedStorage) {
@@ -280,7 +289,9 @@ fun HermesChatScreen(
             currentSessionTitle = session.title
             createdAt = session.createdAt
             val existing = messages.mapTo(mutableSetOf()) { it.id }
-            messages.addAll(0, session.conversation().filterNot { it.id in existing })
+            val restored = session.conversation().filterNot { it.id in existing }
+            if (session.messages.lastOrNull()?.id in existing) messages.addAll(restored)
+            else messages.addAll(0, restored)
         }
         sessionLoaded = true
     }
@@ -301,21 +312,15 @@ fun HermesChatScreen(
         Toast.makeText(context, "Disalin ke clipboard", Toast.LENGTH_SHORT).show()
     }
 
+    fun applyModel(updated: ServerConfig) {
+        encryptedStorage?.saveConfig(updated)
+        onConfigUpdated?.invoke(updated)
+        modelPicker = false
+        Toast.makeText(context, "${LlmProvider.fromId(updated.hermesProvider).label} · ${updated.hermesModel}", Toast.LENGTH_SHORT).show()
+    }
+
     fun handleInteractiveAction(actionType: String?, actionValue: String) {
         when (actionType) {
-            "select_model" -> {
-                val updated = serverConfig.copy(hermesModel = actionValue)
-                encryptedStorage?.saveConfig(updated)
-                encryptedStorage?.getActiveProfileId()?.let { pId ->
-                    val profiles = encryptedStorage.loadProfiles()
-                    val currentP = profiles.find { it.id == pId }
-                    if (currentP != null) {
-                        encryptedStorage.saveProfile(currentP.copy(config = updated))
-                    }
-                }
-                onConfigUpdated?.invoke(updated)
-                Toast.makeText(context, "Model aktif: $actionValue", Toast.LENGTH_SHORT).show()
-            }
             "select_profile" -> {
                 val profiles = encryptedStorage?.loadProfiles() ?: emptyList()
                 val target = profiles.find { it.name == actionValue }
@@ -334,21 +339,29 @@ fun HermesChatScreen(
 
     val photoHint = tr("Pastikan model mendukung foto. Pilih ulang foto jika berganti model.",
         "Check that the model accepts photos. Select the photo again after switching models.")
+    val cancelledReply = tr("Menunggu jawaban dibatalkan. Provider mungkin masih memproses pesan.",
+        "Stopped waiting. The provider may still process this message.")
     fun requestReply(userMsg: ChatMessage, photo: String? = null) {
+        if (pendingReply != null) return
         failedPhoto = null
         val history = messages.dropLast(1)
-        isSending = true
-        scope.launch {
-            val result = hermesClient.sendMessage(
-                userMessage = userMsg.content, history = history, config = serverConfig,
-                focused = preferences.chatFocused,
-                responseInstructions = preferences.responseInstructions(),
-                reasoningEffort = preferences.chatEffort.ifBlank { null },
-                replyToId = userMsg.replyToId, photoJpeg = photo
-            )
-            // A fast response can arrive before the outgoing message has been laid out.
-            // Only a drag or an explicit jump to an earlier message stops following.
-            isSending = false
+        val replyJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            val result = try {
+                hermesClient.sendMessage(
+                    userMessage = userMsg.content, history = history, config = serverConfig,
+                    focused = preferences.chatFocused,
+                    responseInstructions = preferences.responseInstructions(),
+                    reasoningEffort = preferences.chatEffort.ifBlank { null },
+                    replyToId = userMsg.replyToId, photoJpeg = photo
+                )
+            } catch (e: CancellationException) {
+                if (!scope.isActive) throw e
+                Result.failure(Exception(cancelledReply))
+            } catch (e: Exception) {
+                Result.failure<String>(e)
+            } finally {
+                pendingReply = null
+            }
             val answer = result.fold(
                 onSuccess = { ChatMessage(role = "assistant", content = it) },
                 onFailure = {
@@ -365,16 +378,17 @@ fun HermesChatScreen(
             }
             autoSaveCurrentSession()
         }
+        pendingReply = replyJob
+        replyJob.start()
     }
 
     fun doSendMessage(prompt: String, photo: String? = null) {
-        if (prompt.isBlank() || isSending || isRunningServerCommand || !sessionLoaded) return
+        if (prompt.isBlank() || pendingReply != null || isRunningServerCommand || !sessionLoaded) return
         val rawPrompt = prompt.trim()
         commandMenu = false
         suggestCommands = false
         followReply = true
         typingId = null
-        failedPhoto = null
         val command = if (photo == null && replying == null) rawPrompt.substringBefore(' ').lowercase() else ""
         when (command) {
             "/model", "/models" -> {
@@ -404,14 +418,15 @@ fun HermesChatScreen(
                     messages.add(ChatMessage(
                         role = "assistant",
                         content = """
-                            ⚡ *Status Hermes Agent & Jaringan*
+                            *Konfigurasi saat /status dijalankan*
+                            • Provider: ${LlmProvider.fromId(serverConfig.hermesProvider).label}
                             • Profil Aktif: *$activeProfileName*
                             • SSH Host: `${serverConfig.sshHost}:${serverConfig.sshPort}`
                             • Base URL: `${serverConfig.hermesBaseUrl}`
                             • Model AI: *${serverConfig.hermesModel.ifBlank { "Belum diset" }}*
                             • Effort: *${preferences.chatEffort.ifBlank { "Default" }}*
                             • Konfigurasi: ${if (isConfigured) "Endpoint dan model tersimpan" else "Belum lengkap"}
-                            • API Key: ${if (serverConfig.hermesApiKey.isNotBlank()) "Tersedia (Bearer Token)" else "Tanpa Key (Lokal)"}
+                            • API Key: ${if (serverConfig.hermesApiKey.isNotBlank()) "Tersimpan" else "Belum diisi"}
                         """.trimIndent()
                     ))
                     autoSaveCurrentSession()
@@ -513,7 +528,8 @@ fun HermesChatScreen(
     CompositionLocalProvider(LocalContentColor provides colors.onBackground) {
         Column(modifier.fillMaxSize().background(colors.background), horizontalAlignment = Alignment.CenterHorizontally) {
             Column(Modifier.widthIn(max = 740.dp).fillMaxSize()) {
-                HermesChatHeader(currentSessionTitle, serverConfig.hermesModel, !busy, preferences.chatFocused,
+                HermesChatHeader(currentSessionId, currentSessionTitle, serverConfig.hermesModel, LlmProvider.fromId(serverConfig.hermesProvider),
+                    !busy, preferences.chatFocused, canStartNew,
                     onMode = { onPreferencesUpdated(preferences.copy(chatFocused = it)) },
                     onModel = { modelQuery = ""; modelPicker = true }, onNew = ::startNewChatSession,
                     onHistory = { showHistorySheet = true }, onClear = { confirmClear = true },
@@ -556,7 +572,7 @@ fun HermesChatScreen(
                                         messages.getOrNull(messages.lastIndex - 1)?.role == "user" &&
                                         (!messages[messages.lastIndex - 1].hasPhoto || failedPhoto != null)) {
                                         TextButton({
-                                            if (messages.lastOrNull() == msg && !isSending) {
+                                            if (messages.lastOrNull() == msg && pendingReply == null) {
                                                 messages.removeAt(messages.lastIndex)
                                                 requestReply(messages.last(), failedPhoto)
                                             }
@@ -565,7 +581,7 @@ fun HermesChatScreen(
                                     }
                                 }
                             }
-                            if (isSending || isRunningServerCommand) item(key = "thinking") { HermesThinkingIndicator(isRunningServerCommand) }
+                            if (isSending || isRunningServerCommand) item(key = "thinking") { HermesThinkingIndicator(isRunningServerCommand) { pendingReply?.cancel() } }
                             item(key = "end") { Spacer(Modifier.height(1.dp)) }
                         }
                         val showLatest by remember { derivedStateOf { listState.canScrollForward } }
@@ -588,7 +604,15 @@ fun HermesChatScreen(
                         "/clear" to tr("Bersihkan obrolan", "Clear chat")
                     )
                     commands.filter { (cmd, _) -> commandMenu || cmd.startsWith(inputText, ignoreCase = true) }.forEach { (cmd, desc) ->
-                        TextButton({ commandMenu = false; suggestCommands = false; inputText = cmd }, enabled = !busy,
+                        TextButton({
+                            commandMenu = false
+                            suggestCommands = false
+                            if (cmd == "/model") {
+                                if (inputText == "/") inputText = ""
+                                modelQuery = ""
+                                modelPicker = true
+                            } else inputText = cmd
+                        }, enabled = !busy,
                             modifier = Modifier.testTag("chat_command_$cmd")) {
                             Text(cmd, fontWeight = FontWeight.Bold)
                             Text("  $desc", color = colors.onSurfaceVariant, fontSize = 12.sp)
@@ -601,41 +625,66 @@ fun HermesChatScreen(
                         android.net.Uri.parse(serverConfig.hermesBaseUrl).host ?: tr("server pilihan", "selected server")
                     } else LlmProvider.fromId(serverConfig.hermesProvider).label, ::removeUpload,
                     onPick = pick, loading = picking, reply = replying, cancelReply = { replying = null }, jump = ::jumpTo,
+                    onEffort = { onPreferencesUpdated(preferences.copy(chatEffort = it)) },
                     onModel = { modelQuery = ""; modelPicker = true })
             }
         }
     }
 
-    if (modelPicker) ModelPickerSheet(hermesClient, serverConfig,
-        onSelect = { handleInteractiveAction("select_model", it); modelPicker = false },
-        onDismiss = { modelPicker = false }, onOpenSettings = { modelPicker = false; onOpenConnectionSettings() }, initialQuery = modelQuery)
+    if (modelPicker && isTabActive) ChatModelPicker(serverConfig, modelQuery, onApply = ::applyModel,
+        onDismiss = { modelPicker = false }, onConfigure = { modelPicker = false; onConfigureProvider(it) },
+        loadModels = hermesClient::fetchAvailableModels)
     if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false }, title = { Text(tr("Bersihkan obrolan ini?", "Clear this chat?")) },
         text = { Text(tr("Pesan pada percakapan ini akan dihapus. Percakapan lain tetap tersimpan.", "Messages in this conversation will be removed. Other conversations are kept.")) },
-        confirmButton = { TextButton(onClick = { typingId = null; replying = null; failedPhoto = null; messages.clear(); currentSessionTitle = "Obrolan Baru"; autoSaveCurrentSession(); confirmClear = false }) { Text(tr("Bersihkan", "Clear")) } },
+        confirmButton = { TextButton(onClick = {
+            encryptedStorage?.deleteChatSession(currentSessionId)
+            if (unsent != null) selectSession(HermesChatSession())
+            else {
+                messages.clear()
+                currentSessionId = UUID.randomUUID().toString()
+                createdAt = System.currentTimeMillis()
+                currentSessionTitle = "Obrolan Baru"
+                encryptedStorage?.setActiveChatSessionId("")
+            }
+            confirmClear = false
+        }) { Text(tr("Bersihkan", "Clear")) } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(tr("Batal", "Cancel")) } })
 
-    if (showHistorySheet) ChatHistory(savedSessions, currentSessionId, { showHistorySheet = false },
+    if (showHistorySheet) ChatHistory(savedSessions, currentSessionId, canStartNew, { showHistorySheet = false },
         ::startNewChatSession, ::selectSession) { removed ->
         encryptedStorage?.deleteChatSession(removed.id)
         if (removed.id == currentSessionId) {
             val next = savedSessions.orEmpty().firstOrNull { it.id != removed.id }
-                ?: HermesChatSession().also { encryptedStorage?.saveChatSession(it) }
+                ?: HermesChatSession()
             selectSession(next)
         } else historyRevision++
     }
 }
 
 // Old versions stored the welcome copy as a fake assistant reply.
-internal fun HermesChatSession.conversation(): List<ChatMessage> = messages.dropWhile {
-    it.role == "assistant" && it.content == "Halo! Saya Hermes Agent di homeserver Anda. Ada yang bisa saya bantu untuk administrasi server atau automasi hari ini?"
+internal fun HermesChatSession.conversation(): List<ChatMessage> {
+    val restored = conversationMessages()
+    // A prompt is persisted before the network call. Never replay it on unlock or process restart.
+    val pending = restored.lastOrNull() ?: return restored
+    if (pending.role != "user" || pending.isLocalCommand) return restored
+    val hint = if (pending.hasPhoto) " Pilih ulang foto untuk mengirim kembali." else ""
+    return restored + ChatMessage(id = "interrupted-${pending.id}", role = "assistant", isError = true,
+        content = "Jawaban terputus. Provider mungkin sudah memproses pesan.$hint")
 }
 
 @Composable
-private fun HermesThinkingIndicator(running: Boolean) {
+private fun HermesThinkingIndicator(running: Boolean, onCancel: () -> Unit) {
+    var slow by remember(running) { mutableStateOf(false) }
+    LaunchedEffect(running) { if (!running) { delay(15000); slow = true } }
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = BurntOrange)
-        Text(if (running) tr("Menjalankan perintah…", "Running command…") else tr("Hermes sedang menjawab…", "Waiting for Hermes…"), color = TextSecondary, fontSize = 12.sp)
+        Text(when {
+            running -> tr("Menjalankan perintah…", "Running command…")
+            slow -> tr("Masih menunggu jawaban provider…", "Still waiting for the provider…")
+            else -> tr("Hermes sedang menjawab…", "Waiting for Hermes…")
+        }, modifier = Modifier.weight(1f), color = TextSecondary, fontSize = 12.sp)
+        if (!running) TextButton(onCancel, Modifier.testTag("cancel_generation")) { Text(tr("Batal", "Cancel")) }
     }
 }
 

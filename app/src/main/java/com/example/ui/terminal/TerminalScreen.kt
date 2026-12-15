@@ -1,5 +1,6 @@
 package com.example.ui.terminal
 
+import com.example.ui.components.*
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -12,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,6 +60,7 @@ fun TerminalScreen(
     onExpanded: (Boolean) -> Unit = {},
     openRequest: Int = 0
 ) {
+    val appColors = MaterialTheme.colorScheme
     MaterialTheme(colorScheme = ShellTheme, typography = MaterialTheme.typography) {
     val context = LocalContext.current
     val session by terminalManager.activeSession.collectAsState()
@@ -221,7 +223,7 @@ fun TerminalScreen(
     Column(Modifier.fillMaxSize()) {
         if (sessions.isEmpty() && !showHosts) {
             Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Default.Terminal, null, tint = ShellAccent, modifier = Modifier.size(38.dp))
+                CompanionArt(Pal.Terminal, Modifier.size(100.dp))
                 Text(tr("Belum ada sesi terminal", "No terminal sessions"), color = ShellInk, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 16.dp))
                 Button(onClick = ::newSession, modifier = Modifier.testTag("open_terminal_session")) { Text(tr("Buka sesi", "Open session")) }
             }
@@ -247,29 +249,31 @@ fun TerminalScreen(
                 }
                 if (!working || showHosts) {
                     val resume = if (browsing && !showHosts && sessions.isNotEmpty()) session else null
-                    HostLibrary(savedProfiles, serverConfig, showHosts, resume, sessions.size < 5, recentHosts,
-                        onResume = { browsing = false }, onDismiss = { dismissInput(); showHosts = false },
-                        onConnect = { host ->
-                            dismissInput()
-                            if (showHosts || resume != null) terminalManager.createSession(host.config, host.name)
-                            else { session.setTitle(host.name); session.connect(host.config) }
-                            browsing = false
-                            showHosts = false
-                        }, onConfigure = {
-                            if (resume != null) newSession() else { dismissInput(); showHosts = false; onOpenConnections() }
-                        }, onLocal = {
-                            dismissInput()
-                            if (!showHosts || sessions.size < 5) {
-                                val titles = sessions.map { it.title.value }
-                                val number = (1..5).first { "$localTitle $it" !in titles }
-                                if (showHosts) terminalManager.createSession(title = "$localTitle $number")
-                                else session.setTitle("$localTitle $number")
-                                terminalManager.startLocal(phoneHome)
-                            }
-                            browsing = false
-                            showHosts = false
-                        }, onSettings = { dismissInput(); showPreferences = true },
-                        onFiles = onOpenFiles?.let { open -> { dismissInput(); showHosts = false; open() } })
+                    MaterialTheme(colorScheme = appColors) {
+                        HostLibrary(savedProfiles, serverConfig, showHosts, resume, sessions.size < 5, recentHosts,
+                            onResume = { browsing = false }, onDismiss = { dismissInput(); showHosts = false },
+                            onConnect = { host ->
+                                dismissInput()
+                                if (showHosts || resume != null) terminalManager.createSession(host.config, host.name)
+                                else { session.setTitle(host.name); session.connect(host.config) }
+                                browsing = false
+                                showHosts = false
+                            }, onConfigure = {
+                                if (resume != null) newSession() else { dismissInput(); showHosts = false; onOpenConnections() }
+                            }, onLocal = {
+                                dismissInput()
+                                if (!showHosts || sessions.size < 5) {
+                                    val titles = sessions.map { it.title.value }
+                                    val number = (1..5).first { "$localTitle $it" !in titles }
+                                    if (showHosts) terminalManager.createSession(title = "$localTitle $number")
+                                    else session.setTitle("$localTitle $number")
+                                    terminalManager.startLocal(phoneHome)
+                                }
+                                browsing = false
+                                showHosts = false
+                            }, onSettings = { dismissInput(); showPreferences = true },
+                            onFiles = onOpenFiles?.let { open -> { dismissInput(); showHosts = false; open() } })
+                    }
                 } else if (scrolled && !selecting) {
                     FilledTonalButton(onClick = { view?.scrollToLatest() }, modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).testTag("terminal_latest")) {
                         Icon(Icons.Default.KeyboardArrowDown, null)
@@ -334,38 +338,46 @@ fun TerminalScreen(
         }
     }
     }
-    if (showPreferences && isTabActive) ModalBottomSheet(onDismissRequest = { showPreferences = false },
-        containerColor = ShellCanvas, contentColor = ShellInk, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
-            .padding(bottom = 18.dp).testTag("terminal_preferences_sheet")) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(tr("Pengaturan terminal", "Terminal settings"), Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 19.sp)
-                IconButton({ showPreferences = false }, Modifier.testTag("close_terminal_preferences")) {
-                    Icon(Icons.Default.Close, tr("Tutup", "Close"))
+    if (showPreferences && isTabActive) MaterialTheme(colorScheme = appColors) {
+        ModalBottomSheet(onDismissRequest = { showPreferences = false },
+            containerColor = appColors.background, contentColor = appColors.onSurface, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
+                .padding(bottom = 18.dp).testTag("terminal_preferences_sheet")) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(tr("Pengaturan terminal", "Terminal settings"), Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = 19.sp)
+                    IconButton({ showPreferences = false }, Modifier.testTag("close_terminal_preferences")) {
+                        Icon(Icons.Default.Close, tr("Tutup", "Close"))
+                    }
                 }
+                com.example.ui.settings.TerminalPreferences(preferences, onPreferencesChange)
             }
-            com.example.ui.settings.TerminalPreferences(preferences, onPreferencesChange)
         }
     }
     if (menu) ModalBottomSheet(onDismissRequest = { menu = false }, containerColor = ShellPanel,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         val name by session.title.collectAsState()
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 12.dp).testTag("terminal_menu")) {
-            Text(name, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), fontWeight = FontWeight.Bold, color = ShellInk,
-                fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (session.isLocal) Text(tr("Terminal HP · Shell Android", "Device terminal · Android shell"), Modifier.padding(horizontal = 16.dp), color = ShellMuted, fontSize = 13.sp)
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 14.dp)
+            .testTag("terminal_menu"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                CompanionArt(Pal.Terminal, Modifier.size(62.dp), session.id)
+                Column(Modifier.weight(1f)) {
+                    Text(name, fontWeight = FontWeight.Bold, color = ShellInk, fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (session.isLocal) tr("Terminal HP · Shell Android", "Device terminal · Android shell")
+                        else tr("Sesi terminal SSH", "SSH terminal session"), color = ShellMuted, fontSize = 13.sp)
+                }
+            }
             TerminalMenuRow(Icons.Default.Terminal, tr("Kelola sesi", "Manage sessions")) { menu = false; showSessions = true }
             TerminalMenuRow(Icons.Default.Edit, tr("Ubah nama sesi", "Rename session")) { menu = false; renameTarget = session; renameText = name }
             TerminalMenuRow(Icons.Default.Tune, tr("Pengaturan terminal", "Terminal settings")) { menu = false; showPreferences = true }
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = ShellKey)
+            Spacer(Modifier.height(2.dp))
             TerminalMenuRow(Icons.Default.ContentCopy, tr("Salin seluruh output", "Copy all output")) {
                 menu = false
                 copy(synchronized(session.engine.lock) { session.engine.emulator.screen.transcriptText })
             }
             TerminalMenuRow(Icons.Default.ClearAll, tr("Bersihkan output", "Clear output")) { menu = false; clearOutput = true }
-            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = ShellKey)
+            Spacer(Modifier.height(2.dp))
             if (connected || state is TerminalConnectionState.Connecting) {
-                TerminalMenuRow(Icons.Default.LinkOff, if (session.isLocal) tr("Hentikan shell", "Stop shell") else tr("Putuskan koneksi", "Disconnect")) { menu = false; session.disconnect() }
+                TerminalMenuRow(Icons.Default.LinkOff, if (session.isLocal) tr("Hentikan shell", "Stop shell") else tr("Putuskan koneksi", "Disconnect"), danger = true) { menu = false; session.disconnect() }
             }
             TerminalMenuRow(Icons.Default.Close, tr("Tutup sesi", "Close session"), Modifier.testTag("close_terminal_session"), danger = true) {
                 menu = false
@@ -404,15 +416,27 @@ fun TerminalScreen(
                 typeInTerminal()
             }
         ) {
-            Text(if (target.isLocal) tr("Terminal HP · $targetTitle", "Device terminal · $targetTitle") else tr("Sesi: $targetTitle", "Session: $targetTitle"), color = ShellAccent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.background(ShellSelected, FieldShape).padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(if (target.isLocal) Icons.Default.PhoneAndroid else Icons.Default.Dns, null, Modifier.size(16.dp), tint = ShellAccent)
+                Text(if (target.isLocal) tr("Terminal HP · $targetTitle", "Device terminal · $targetTitle") else tr("Sesi: $targetTitle", "Session: $targetTitle"),
+                    color = ShellAccent, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+            }
             OutlinedTextField(draft, { draft = it }, label = { Text(tr("Perintah atau teks", "Command or text")) },
-                minLines = 3, maxLines = 8, textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                minLines = 3, maxLines = 8, shape = FieldShape,
+                colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = ShellCanvas, unfocusedContainerColor = ShellCanvas,
+                    unfocusedBorderColor = ShellKey, focusedTextColor = ShellInk, unfocusedTextColor = ShellInk),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = com.example.ui.theme.TerminalFont),
                 modifier = Modifier.fillMaxWidth().testTag("terminal_command_draft"))
             val multiline = draft.contains('\n') || draft.contains('\r')
-            Text(if (multiline) tr("Teks berisi beberapa baris. Shell dapat menjalankan baris tersebut saat ditempel.",
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(if (multiline) Icons.Default.Warning else Icons.AutoMirrored.Filled.KeyboardReturn, null, Modifier.size(20.dp),
+                    tint = if (multiline) MaterialTheme.colorScheme.error else ShellAccent)
+                Text(if (multiline) tr("Teks berisi beberapa baris. Shell dapat menjalankan baris tersebut saat ditempel.",
                 "This text contains multiple lines. The shell may execute them when pasted.") else
                 tr("Tekan Enter di terminal untuk menjalankan perintah.", "Press Enter in the terminal to run the command."),
-                color = if (multiline) MaterialTheme.colorScheme.error else ShellMuted, fontSize = 13.sp)
+                color = if (multiline) MaterialTheme.colorScheme.error else ShellMuted, fontSize = 13.sp, lineHeight = 19.sp)
+            }
         }
     }
     if (editSnippet) TerminalEditor(
@@ -427,8 +451,8 @@ fun TerminalScreen(
             editSnippet = false
         }
     ) {
-        OutlinedTextField(snippetName, { snippetName = it }, label = { Text(tr("Nama perintah", "Command name")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(snippetCommand, { snippetCommand = it }, label = { Text(tr("Isi perintah", "Command text")) }, minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(snippetName, { snippetName = it }, shape = FieldShape, label = { Text(tr("Nama perintah", "Command name")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(snippetCommand, { snippetCommand = it }, shape = FieldShape, label = { Text(tr("Isi perintah", "Command text")) }, minLines = 2, maxLines = 5, modifier = Modifier.fillMaxWidth())
     }
     }
 }
@@ -441,12 +465,12 @@ private fun TerminalEditor(title: String, action: String, enabled: Boolean, onCa
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 14.dp)
             .testTag("terminal_editor"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = ShellInk)
+            PanelTitle(Icons.Default.Terminal, title, pal = Pal.Terminal)
             content()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onCancel) { Text(tr("Batal", "Cancel")) }
                 Spacer(Modifier.width(8.dp))
-                Button(onConfirm, enabled = enabled) { Text(action) }
+                Button(onConfirm, Modifier.weight(1f).springPress(), shape = FieldShape, enabled = enabled) { Text(action) }
             }
         }
     }

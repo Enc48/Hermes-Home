@@ -1,5 +1,6 @@
 package com.example.ui.terminal
 
+import com.example.ui.components.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -30,7 +31,6 @@ import com.example.data.ssh.TerminalEngine
 import com.example.data.ssh.SshTerminalSession
 import com.example.data.ssh.TerminalConnectionState
 import com.example.ui.i18n.tr
-import com.example.ui.theme.PrimaryBlue
 import com.example.ui.theme.DarkColorScheme
 
 internal val ShellCanvas = Color(TerminalEngine.BACKGROUND)
@@ -50,24 +50,31 @@ internal val ShellTheme = darkColorScheme(
 
 @Composable
 private fun HostRow(icon: ImageVector, name: String, detail: String, tag: String, primary: Boolean = false,
-                    onFiles: (() -> Unit)? = null, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(if (primary) ShellSelected else ShellKey)
-        .clickable(onClick = onClick).testTag(tag).padding(start = 12.dp, end = 6.dp).heightIn(min = 60.dp),
+                    mascot: Pal? = null, onFiles: (() -> Unit)? = null, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val resume = tag == "resume_terminal"
+    Row(Modifier.fillMaxWidth().springPress().clip(RoundedCornerShape(18.dp)).background(if (primary) colors.primaryContainer else colors.surface)
+        .clickable(onClick = onClick).testTag(tag).padding(start = 12.dp, end = 6.dp).heightIn(min = if (resume) 96.dp else 64.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(36.dp).background(if (primary) PrimaryBlue else ShellPanel, RoundedCornerShape(11.dp)),
-            contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = if (primary) Color.White else ShellAccent, modifier = Modifier.size(20.dp))
+        if (mascot != null) CompanionArt(mascot, Modifier.size(48.dp))
+        else if (icon == Icons.Default.Terminal) CompanionArt(Pal.Terminal, Modifier.size(if (resume) 72.dp else 52.dp))
+        else Box(Modifier.size(40.dp).background(colors.primaryContainer, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = colors.primary, modifier = Modifier.size(22.dp))
         }
         Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
-            Text(name, color = ShellInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (detail.isNotBlank()) Text(detail, color = ShellMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(name, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detail.isNotBlank()) Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
+        if (resume) Icon(Icons.Default.ChevronRight, null, tint = colors.onPrimaryContainer)
         if (onFiles != null) Box {
             var open by remember { mutableStateOf(false) }
-            IconButton({ open = true }, Modifier.testTag("host_options")) { Icon(Icons.Default.MoreHoriz, tr("Opsi koneksi", "Connection options"), tint = ShellMuted) }
+            IconButton({ open = true }, Modifier.testTag("host_options")) { Icon(Icons.Default.MoreHoriz, tr("Opsi koneksi", "Connection options"), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             com.example.ui.components.AppMenu(open, { open = false }) {
-                DropdownMenuItem(text = { Text(tr("Hubungkan SSH", "Connect SSH")) }, leadingIcon = { Icon(Icons.Default.Terminal, null) }, onClick = { open = false; onClick() })
-                DropdownMenuItem(modifier = Modifier.testTag("host_open_sftp"), text = { Text(tr("Buka SFTP", "Open SFTP")) }, leadingIcon = { Icon(Icons.Default.FolderOpen, null) }, onClick = { open = false; onFiles() })
+                DropdownMenuItem(text = { Text(tr("Hubungkan SSH", "Connect SSH")) }, leadingIcon = { CompanionArt(Pal.Terminal, Modifier.size(42.dp)) },
+                    trailingIcon = { Icon(Icons.Default.ChevronRight, null) }, onClick = { open = false; onClick() })
+                HorizontalDivider(Modifier.padding(horizontal = 12.dp))
+                DropdownMenuItem(modifier = Modifier.testTag("host_open_sftp"), text = { Text(tr("Buka SFTP", "Open SFTP")) }, leadingIcon = { CompanionArt(Pal.MiniFolder, Modifier.size(42.dp)) },
+                    trailingIcon = { Icon(Icons.Default.ChevronRight, null) }, onClick = { open = false; onFiles() })
             }
         }
     }
@@ -98,14 +105,14 @@ internal fun HostLibrary(profiles: List<ConnectionProfile>, config: ServerConfig
         HostListFrame(creating) {
             Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(if (creating) onDismiss else onSettings) {
-                    if (creating) Icon(Icons.Default.Close, tr("Batal", "Cancel"), tint = ShellInk)
-                    else Icon(Icons.Default.Tune, tr("Pengaturan terminal", "Terminal settings"), tint = ShellInk)
+                    if (creating) Icon(Icons.Default.Close, tr("Batal", "Cancel"), tint = MaterialTheme.colorScheme.onSurface)
+                    else Icon(Icons.Default.Tune, tr("Pengaturan terminal", "Terminal settings"), tint = MaterialTheme.colorScheme.onSurface)
                 }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Text(if (creating) tr("Koneksi baru", "New connection") else "Terminal", color = ShellInk, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Text(if (creating) tr("Koneksi baru", "New connection") else "Terminal", color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 }
                 if (hosts.size > 1 && canAdd) IconButton({ alphabetical = !alphabetical }, modifier = Modifier.semantics { selected = alphabetical }) {
-                    Icon(Icons.Default.SortByAlpha, tr("Urutkan A–Z", "Sort A–Z"), tint = if (alphabetical) ShellAccent else ShellInk)
+                    Icon(Icons.Default.SortByAlpha, tr("Urutkan A–Z", "Sort A–Z"), tint = if (alphabetical) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                 } else Spacer(Modifier.size(48.dp))
             }
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 18.dp),
@@ -115,7 +122,7 @@ internal fun HostLibrary(profiles: List<ConnectionProfile>, config: ServerConfig
                         shape = RoundedCornerShape(28.dp), leadingIcon = { Icon(Icons.Default.Search, null) },
                         placeholder = { Text(tr("Cari host atau user@alamat", "Search hosts or user@address"), fontSize = 14.sp) },
                         trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Default.Close, tr("Kosongkan", "Clear")) } },
-                        colors = TextFieldDefaults.colors(focusedContainerColor = ShellCanvas, unfocusedContainerColor = ShellCanvas,
+                        colors = TextFieldDefaults.colors(focusedContainerColor = MaterialTheme.colorScheme.surface, unfocusedContainerColor = MaterialTheme.colorScheme.surface,
                             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
                 }
                 if (resume != null) item {
@@ -130,21 +137,21 @@ internal fun HostLibrary(profiles: List<ConnectionProfile>, config: ServerConfig
                 }
                 if (hosts.isEmpty() && resume == null) item {
                     Text(tr("Terminal HP menjalankan perintah asli dengan izin aplikasi. Gunakan SSH untuk mengakses server.", "Device commands run with app permissions. Use SSH for a remote server."),
-                        modifier = Modifier.padding(8.dp), color = ShellMuted, style = MaterialTheme.typography.bodySmall)
+                        modifier = Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
                 if (resume != null && canAdd) item {
                     HostRow(Icons.Default.Add, tr("Koneksi baru", "New connection"), "", "browse_new_session", onClick = onConfigure)
                 }
-                if (hosts.isNotEmpty() && filtered.isEmpty()) item { Text(tr("Host tidak ditemukan.", "No matching host."), color = ShellMuted) }
+                if (hosts.isNotEmpty() && filtered.isEmpty()) item { Text(tr("Host tidak ditemukan.", "No matching host."), color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 if (canAdd) for (group in listOf(recent, others)) {
                     if (group.isEmpty()) continue
                     item { Text(if (group === recent) tr("Terakhir terhubung", "Recent connections") else tr("Host tersimpan", "Saved hosts"),
-                        Modifier.padding(top = 7.dp), style = MaterialTheme.typography.labelLarge, color = ShellInk) }
+                        Modifier.padding(top = 7.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface) }
                     items(group, key = { it.id }) { profile ->
                         val target = profile.config
                         HostRow(Icons.Default.Dns, profile.name, "${target.sshUser}@${target.sshHost}:${target.sshPort}",
                             if (!creating && profile == hosts.first()) "connect_ssh_button" else "host_${profile.id}",
-                            onFiles = if (target == config) onFiles else null) { onConnect(profile) }
+                            mascot = profile.mascot.art, onFiles = if (target == config) onFiles else null) { onConnect(profile) }
                     }
                 }
             }
@@ -156,14 +163,14 @@ internal fun HostLibrary(profiles: List<ConnectionProfile>, config: ServerConfig
     ) {
         Surface(Modifier.padding(16.dp).imePadding().widthIn(max = 480.dp).fillMaxWidth()
             .heightIn(max = 560.dp).testTag("new_connection_popup"),
-            color = ShellPanel, shape = com.example.ui.components.PanelShape) { content() }
+            color = MaterialTheme.colorScheme.background, shape = com.example.ui.components.PanelShape) { content() }
     }
 }
 
 @Composable
 private fun HostListFrame(creating: Boolean, content: @Composable ColumnScope.() -> Unit) {
     val size = if (creating) Modifier.fillMaxWidth() else Modifier.fillMaxSize()
-    Column(size.background(ShellPanel).testTag("host_library"), content = content)
+    Column(size.background(MaterialTheme.colorScheme.background).testTag("host_library"), content = content)
 }
 
 @Composable
@@ -195,7 +202,8 @@ internal fun SessionRail(sessions: List<SshTerminalSession>, current: SshTermina
                         .background(if (active) ShellSelected else ShellKey).clickable { if (active) onPick() else onSelect(sessions.indexOf(item)) }
                         .semantics { selected = active }.testTag(if (active) "terminal_session_picker" else "session_${item.id}")
                         .padding(start = if (tabWidth >= 116.dp) 10.dp else 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (tabWidth >= 116.dp) Icon(if (item.lastConfig == null) Icons.Default.Terminal else Icons.Default.Dns, null, tint = tint, modifier = Modifier.size(16.dp))
+                        if (active && tabWidth >= 92.dp) CompanionArt(Pal.Terminal, Modifier.size(28.dp), current.id)
+                        else if (tabWidth >= 116.dp) Icon(if (item.lastConfig == null) Icons.Default.Terminal else Icons.Default.Dns, null, tint = tint, modifier = Modifier.size(16.dp))
                         Text(title, Modifier.weight(1f).padding(horizontal = 6.dp), fontWeight = FontWeight.SemiBold, color = if (active) ShellAccent else ShellInk,
                             fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (active) IconButton(onClose, Modifier.size(36.dp).testTag("rail_close")) {

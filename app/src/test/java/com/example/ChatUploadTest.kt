@@ -150,6 +150,7 @@ class ChatUploadTest {
             val messages = mutableStateListOf(original)
             val config = mutableStateOf(endpoint(server))
             server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":{"message":"echoed-payload"}}"""))
+            server.enqueue(MockResponse().setBody("""{"data":[{"id":"photo-model"}]}"""))
             server.enqueue(MockResponse().setBody(ok))
             server.enqueue(MockResponse().setResponseCode(503))
             compose.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
@@ -166,6 +167,10 @@ class ChatUploadTest {
             compose.onNodeWithTag("hermes_send_button").performClick()
             compose.waitUntil(10000) { messages.last().isError }
             assertFalse(messages.last().content.contains("echoed-payload"))
+            compose.onNodeWithTag("hermes_chat_input").performTextInput("/model")
+            compose.onNodeWithTag("hermes_send_button").performClick()
+            compose.waitUntil(10000) { compose.onAllNodesWithTag("model_option_photo-model").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("close_model_picker").performClick()
             compose.onNodeWithTag("retry_reply").performClick()
             compose.waitUntil(10000) { messages.last().content == "Siap" }
             assertEquals(3, messages.size)
@@ -173,6 +178,7 @@ class ChatUploadTest {
             assertTrue(messages[1].hasPhoto)
             assertEquals("Jelaskan foto ini.", messages[1].content)
             val payload = server.takeRequest().body.readUtf8()
+            assertEquals("GET", server.takeRequest().method)
             assertEquals(payload, server.takeRequest().body.readUtf8())
             val image = JSONObject(payload).getJSONArray("messages").getJSONObject(2).getJSONArray("content").getJSONObject(0)
             assertTrue(image.getJSONObject("image_url").getString("url").startsWith("data:image/jpeg;base64,/9j"))
@@ -183,7 +189,7 @@ class ChatUploadTest {
             compose.onNodeWithTag("retry_reply").assertExists()
             compose.runOnIdle { config.value = config.value.copy(hermesModel = "other") }
             compose.onNodeWithTag("retry_reply").assertDoesNotExist()
-            assertEquals(3, server.requestCount)
+            assertEquals(4, server.requestCount)
         }
     }
 

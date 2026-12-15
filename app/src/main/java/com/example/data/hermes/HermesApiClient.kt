@@ -1,5 +1,12 @@
 package com.example.data.hermes
 
+import java.io.IOException
+import java.io.InterruptedIOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
 import com.example.data.model.ServerConfig
 import com.example.data.model.LlmProvider
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -8,7 +15,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.RequestBody
+import okio.BufferedSink
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -34,6 +42,13 @@ data class ChatMessage(
                 heading.startsWith("**Gagal mengeksekusi di server:"))
         }
 
+    internal val isLocalCommand: Boolean
+        get() = role == "user" && replyToId == null && !hasPhoto && content.startsWith('/') &&
+            content.substringBefore(' ').lowercase() in setOf("/status", "/profile", "/profiles", "/effort", "/help", "/start", "/model", "/models")
+
+    internal val isSubmittedPrompt: Boolean
+        get() = role == "user" && !isError && !isLocalCommand && (content.isNotBlank() || hasPhoto)
+
     val canOfferCommandActions: Boolean
         get() = role == "assistant" && !isError && !isExecutionResult
 }
@@ -45,6 +60,11 @@ data class HermesChatSession(
     val updatedAt: Long = System.currentTimeMillis(),
     val messages: List<ChatMessage> = emptyList()
 ) {
+    // Early versions saved the greeting as if it were a reply.
+    internal fun conversationMessages(): List<ChatMessage> = messages.dropWhile {
+        it.role == "assistant" && it.content == "Halo! Saya Hermes Agent di homeserver Anda. Ada yang bisa saya bantu untuk administrasi server atau automasi hari ini?"
+    }
+
     fun previewText(): String {
         val lastMsg = messages.lastOrNull { it.role != "system" }
         return lastMsg?.content?.take(60) ?: "Belum ada pesan"
@@ -60,7 +80,46 @@ class HermesApiClient(baseClient: OkHttpClient = OkHttpClient()) {
         .addNetworkInterceptor(HermesEndpointPolicy.interceptor)
         .build()
 
+    // Generation can take longer than discovery, especially for reasoning models.
+    // Never replay a chat POST automatically: the provider may already be billing it.
+    private val chatClient = httpClient.newBuilder()
+        .readTimeout(180, TimeUnit.SECONDS)
+        .callTimeout(240, TimeUnit.SECONDS)
+        .build()
+
+    private data class ApiResponse(val code: Int, val body: String, val retryAfter: String?)
+
+    private suspend fun OkHttpClient.awaitResponse(request: Request): ApiResponse = suspendCancellableCoroutine { pending ->
+        val call = newCall(request)
+        pending.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) = pending.resumeWith(Result.failure(e))
+
+            override fun onResponse(call: Call, response: Response) {
+                // Read and close on the dispatcher thread, including cancellation during a slow body.
+                val reply = try {
+                    response.use { Result.success(ApiResponse(it.code, it.body?.string().orEmpty(), it.header("Retry-After"))) }
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+                pending.resumeWith(reply)
+            }
+        })
+    }
+
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    // Allow address fallback before a connection succeeds (e.g. unavailable IPv6), but never
+    // retransmit an already sent generation, even if a 503 contains Retry-After: 0.
+    private fun JSONObject.generationBody(): RequestBody {
+        val bytes = toString().toByteArray(Charsets.UTF_8)
+        return object : RequestBody() {
+            override fun contentType() = jsonMediaType
+            override fun contentLength() = bytes.size.toLong()
+            override fun isOneShot() = true
+            override fun writeTo(sink: BufferedSink) { sink.write(bytes) }
+        }
+    }
 
     private fun validateEndpoint(rawUrl: String): Result<Unit> = HermesEndpointPolicy.validate(rawUrl)
 
@@ -74,6 +133,7 @@ class HermesApiClient(baseClient: OkHttpClient = OkHttpClient()) {
     private fun normalizeEndpoint(config: ServerConfig) = "${apiBase(config.hermesBaseUrl)}/${if (config.hermesProvider == "claude") "messages" else "chat/completions"}"
 
     private fun Request.Builder.withProviderAuth(config: ServerConfig): Request.Builder = apply {
+        require(config.hermesApiKey.all { it.code in 32..126 }) { "API key berisi karakter tidak valid. Salin ulang key dalam satu baris." }
         if (config.hermesProvider == "claude") {
             header("x-api-key", config.hermesApiKey)
             header("anthropic-version", "2023-06-01")
@@ -92,15 +152,34 @@ class HermesApiClient(baseClient: OkHttpClient = OkHttpClient()) {
             .optString("content").takeUnless { it == "null" }.orEmpty()
     }
 
-    private fun requestError(code: Int, body: String, key: String): Exception {
-        val detail = runCatching { JSONObject(body).optJSONObject("error")?.optString("message") }.getOrNull().orEmpty()
+    private fun limitMessage(error: JSONObject?, retryAfter: String?): String {
+        val code = error?.optString("code")?.lowercase()
+        val type = error?.optString("type")?.lowercase()
+        val seconds = retryAfter?.trim()?.toLongOrNull()?.takeIf { it > 0 }
+        val wait = if (seconds != null) "Tunggu $seconds detik sebelum mencoba lagi." else "Tunggu sebentar sebelum mencoba lagi."
+        return when {
+            code == "credit_balance_exhausted" -> "Kredit API habis. Periksa saldo di dasbor penagihan provider."
+            code == "project_spend_limit_exceeded" -> "Batas biaya API proyek tercapai. Periksa anggaran proyek."
+            code == "organization_spend_limit_exceeded" -> "Batas biaya API organisasi tercapai. Hubungi admin organisasi."
+            code in setOf("insufficient_quota", "billing_hard_limit_reached") || type == "insufficient_quota" ->
+                "Kuota API tidak cukup. Periksa saldo dan batas biaya proyek di dasbor provider sebelum mencoba lagi."
+            code in setOf("slow_down", "rate_limit_exceeded") || type in setOf("rate_limit_error", "rate_limit_exceeded") ->
+                "Terlalu banyak permintaan atau token dalam waktu singkat. $wait"
+            else -> "Provider membatasi permintaan. $wait Jika berulang, periksa kuota dan batas API."
+        }
+    }
+
+    private fun requestError(code: Int, body: String, key: String, retryAfter: String? = null): Exception {
+        val error = runCatching { JSONObject(body).optJSONObject("error") }.getOrNull()
         val message = when (code) {
-            401, 403 -> "API key ditolak atau tidak memiliki akses ke model ini. Periksa key dan izin provider."
+            401 -> "API key ditolak. Periksa provider dan gunakan key yang masih aktif."
+            403 -> "Akses ditolak. Periksa izin API key, proyek, dan akses model."
             402 -> "Saldo provider tidak cukup. Periksa kredit akun."
             404 -> "Model atau endpoint tidak ditemukan. Pilih model dari daftar provider."
-            429 -> "Batas permintaan atau kuota provider tercapai. Coba lagi setelah jeda atau periksa kuota."
+            408, 504, 524 -> "Waktu tunggu di server atau gateway habis. Coba model yang lebih cepat atau periksa provider."
+            429 -> limitMessage(error, retryAfter)
             in 500..599 -> "Provider sedang bermasalah. Coba lagi nanti."
-            else -> detail.ifBlank { "Permintaan ditolak oleh provider." }
+            else -> error?.optString("message").orEmpty().ifBlank { "Permintaan ditolak oleh provider." }
         }
         return Exception("HTTP $code: " + (if (key.isNotEmpty()) message.replace(key, "[disembunyikan]") else message).take(500))
     }
@@ -141,8 +220,18 @@ class HermesApiClient(baseClient: OkHttpClient = OkHttpClient()) {
         }
         if (config.hermesProvider != "claude") messagesJsonArray.put(systemPrompt)
 
-        // Previous context (up to last 10 messages)
-        val eligibleHistory = history.filter { !it.isError && it.role in listOf("user", "assistant") }.takeLast(10)
+        // Keep local configuration replies and unsuccessful turns out of subsequent requests,
+        // including when a conversation continues on another provider.
+        val eligibleHistory = history.filterIndexed { index, message ->
+            val previous = history.getOrNull(index - 1)
+            val next = history.getOrNull(index + 1)
+            when (message.role) {
+                "user" -> !message.isError && !message.isLocalCommand && next?.isError != true
+                "assistant" -> !message.isError && previous?.isLocalCommand != true &&
+                    message.actionType == null && !message.content.startsWith("✅ Berhasil beralih ke profil:")
+                else -> false
+            }
+        }.takeLast(10)
         val contextHistory = if (config.hermesProvider == "claude") eligibleHistory.dropWhile { it.role != "user" } else eligibleHistory
         for (msg in contextHistory) {
             val obj = JSONObject().apply {
@@ -191,27 +280,21 @@ class HermesApiClient(baseClient: OkHttpClient = OkHttpClient()) {
             }
         }
 
-        val requestBuilder = Request.Builder()
-            .url(endpoint)
-            .post(requestBodyJson.toString().toRequestBody(jsonMediaType))
-
-        requestBuilder.withProviderAuth(config)
-
         try {
-            httpClient.newCall(requestBuilder.build()).execute().use { response ->
-                val responseBody = response.body?.string() ?: ""
-
-                if (!response.isSuccessful) {
-                    return@withContext Result.failure(
-                        // Some providers echo rejected input in the error detail. Never save image data there.
-                        requestError(response.code, if (photoJpeg == null) responseBody else "", config.hermesApiKey)
-                    )
-                }
-
-                val content = responseText(responseBody, config)
-                if (content.isNotBlank()) Result.success(content)
-                else Result.failure(Exception("Model tidak mengembalikan teks. Pilih model chat yang mendukung teks."))
+            val requestBuilder = Request.Builder().url(endpoint).withProviderAuth(config)
+                .post(requestBodyJson.generationBody())
+            val (code, body, retryAfter) = chatClient.awaitResponse(requestBuilder.build())
+            if (code !in 200..299) {
+                // A provider may echo rejected image data in an error.
+                return@withContext Result.failure(requestError(code, if (photoJpeg == null || code == 429) body else "", config.hermesApiKey, retryAfter))
             }
+            val content = responseText(body, config)
+            if (content.isNotBlank()) Result.success(content)
+            else Result.failure(Exception("Model tidak mengembalikan teks. Pilih model chat yang mendukung teks."))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: InterruptedIOException) {
+            Result.failure(IOException("Waktu tunggu chat habis. Periksa jaringan dan koneksi AI, atau coba model lain. Pesan tidak dikirim ulang otomatis.", e))
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -320,25 +403,26 @@ class HermesApiClient(baseClient: OkHttpClient = OkHttpClient()) {
                     .url(endpoint)
                     .get()
                 reqBuilder.withProviderAuth(config)
-                val models = httpClient.newCall(reqBuilder.build()).execute().use { response ->
-                    when (response.code) {
-                        401, 402, 403, 429 -> return@withContext Result.failure(requestError(response.code, response.body?.string().orEmpty(), config.hermesApiKey))
-                    }
-                    if (response.isSuccessful) {
-                        val body = response.body?.string().orEmpty()
-                        val names = extractModelNames(body)
-                        val catalog = runCatching {
-                            if (body.trimStart().startsWith("[")) { JSONArray(body); true }
-                            else { val root = JSONObject(body); listOf("data", "models", "items", "list").any { root.opt(it) is JSONArray } }
-                        }.getOrDefault(false)
-                        if (catalog && names.isEmpty()) emptyCatalog = true
-                        names
-                    } else emptyList()
+                val (code, body, retryAfter) = httpClient.awaitResponse(reqBuilder.build())
+                if (code in setOf(401, 402, 403, 429) || (config.hermesProvider != "custom" && code !in 200..299)) {
+                    return@withContext Result.failure(requestError(code, body, config.hermesApiKey, retryAfter))
                 }
-                if (models.isNotEmpty()) {
-                    discovered.addAll(models)
+                if (code !in 200..299) continue
+                val names = extractModelNames(body)
+                if (names.isNotEmpty()) {
+                    discovered.addAll(names)
                     break
                 }
+                val catalog = runCatching {
+                    if (body.trimStart().startsWith("[")) { JSONArray(body); true }
+                    else { val root = JSONObject(body); listOf("data", "models", "items", "list").any { root.opt(it) is JSONArray } }
+                }.getOrDefault(false)
+                if (catalog) emptyCatalog = true
+            } catch (e: CancellationException) {
+                // Closing the picker or changing providers must stop discovery for the previous host.
+                throw e
+            } catch (e: InterruptedIOException) {
+                return@withContext Result.failure(IOException("Waktu tunggu daftar model habis. Periksa koneksi ke provider.", e))
             } catch (_: Exception) {
                 // Continue to next candidate endpoint
             }
@@ -349,6 +433,16 @@ class HermesApiClient(baseClient: OkHttpClient = OkHttpClient()) {
             Result.success(uniqueModels)
         } else {
             Result.failure(Exception("Daftar model belum tersedia. Periksa Base URL, koneksi, dan akses API key; atau isi nama model secara manual."))
+        }
+    }
+
+    // Only reads the catalog. A listed model can still be denied generation by billing or endpoint permissions.
+    suspend fun checkModelAccess(config: ServerConfig): Result<String> = fetchAvailableModels(config).mapCatching { ids ->
+        when {
+            config.hermesModel.isBlank() -> "Daftar model dapat diakses. Pilih ID model untuk memeriksa ketersediaannya."
+            config.hermesModel !in ids -> throw IllegalArgumentException(
+                "Daftar model dapat diakses, tetapi ${config.hermesModel} tidak tercantum. Pilih model dari daftar atau periksa izin proyek.")
+            else -> "Daftar model dapat diakses dan ${config.hermesModel} tercantum. Kuota dan balasan chat belum diuji."
         }
     }
 
@@ -365,23 +459,18 @@ class HermesApiClient(baseClient: OkHttpClient = OkHttpClient()) {
             if (config.hermesProvider == "claude") put("max_tokens", 64)
         }
 
-        val requestBuilder = Request.Builder()
-            .url(endpoint)
-            .post(bodyJson.toString().toRequestBody(jsonMediaType))
-
-        requestBuilder.withProviderAuth(config)
-
         try {
-            httpClient.newCall(requestBuilder.build()).execute().use { response ->
-                if (response.isSuccessful) {
-                    val text = runCatching { responseText(response.body?.string().orEmpty(), config) }.getOrDefault("")
-                    if (text.isBlank() || text == "null") Result.failure(Exception("Endpoint terhubung tetapi tidak mengembalikan jawaban chat. Periksa model."))
-                    else Result.success("Model ${config.hermesModel} berhasil menjawab (HTTP ${response.code}).")
-                } else {
-                    val msg = response.body?.string() ?: response.message
-                    Result.failure(requestError(response.code, msg, config.hermesApiKey))
-                }
-            }
+            val requestBuilder = Request.Builder().url(endpoint).withProviderAuth(config)
+                .post(bodyJson.generationBody())
+            val (code, body, retryAfter) = chatClient.awaitResponse(requestBuilder.build())
+            if (code !in 200..299) return@withContext Result.failure(requestError(code, body, config.hermesApiKey, retryAfter))
+            val text = runCatching { responseText(body, config) }.getOrDefault("")
+            if (text.isBlank()) Result.failure(Exception("Endpoint terhubung tetapi tidak mengembalikan jawaban chat. Periksa model."))
+            else Result.success("Model ${config.hermesModel} berhasil menjawab (HTTP $code).")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: InterruptedIOException) {
+            Result.failure(IOException("Waktu tunggu cek koneksi AI habis. Periksa jaringan dan pastikan model tersedia.", e))
         } catch (e: Exception) {
             Result.failure(e)
         }

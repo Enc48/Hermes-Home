@@ -74,6 +74,19 @@ class UsabilityTest {
         waitForTag("tab_terminal")
     }
 
+    @Test fun customMascotSurvivesSavingAndEncryptedBackup() {
+        val storage = EncryptedStorage(context)
+        val original = storage.loadProfiles().first()
+        val custom = original.copy(mascot = com.example.data.model.HostMascot.HERMES)
+        storage.saveProfile(custom)
+        assertEquals(custom.mascot, storage.loadProfiles().first { it.id == original.id }.mascot)
+        val passphrase = java.util.UUID.randomUUID().toString()
+        val backup = storage.exportProfilesPayload(passphrase)
+        storage.saveProfile(original)
+        storage.importProfilesPayload(backup, passphrase).getOrThrow()
+        assertEquals(custom.mascot, storage.loadProfiles().first { it.id == original.id }.mascot)
+    }
+
     @Test fun encryptedChatRestoresQuoteAndPhotoIndicator() {
         val earlier = ChatMessage(role = "assistant", content = "Contoh")
         val reply = ChatMessage(role = "user", content = "Lihat ini", replyToId = earlier.id, hasPhoto = true)
@@ -451,19 +464,27 @@ class UsabilityTest {
         storage.saveChatSession(original)
         openApp()
         compose.onNodeWithTag("tab_hermes").performClick()
+        compose.waitUntil(10000) { compose.onAllNodes(hasTestTag("new_chat_button") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("new_chat_button").performClick()
-        val freshId = checkNotNull(storage.getActiveChatSessionId())
-        compose.onNodeWithTag("new_chat_button").performClick()
-        compose.onNodeWithTag("new_chat_button").performClick()
-        assertNotEquals(original.id, freshId)
-        assertEquals(freshId, storage.getActiveChatSessionId())
-        assertEquals(2, storage.loadChatSessions().size)
+        compose.onNodeWithTag("new_chat_button").assertIsNotEnabled()
+        assertTrue(storage.getActiveOrLatestChatSession().messages.isEmpty())
+        assertEquals(listOf(original.id), storage.getChatSessionIds())
         compose.onNodeWithTag("chat_history_button").performClick()
-        compose.onNodeWithTag("delete_chat_$freshId").performClick()
+        compose.onNodeWithTag("start_new_chat_button").assertIsNotEnabled()
+        waitForTag("chat_session_${original.id}")
+        compose.onNodeWithTag("chat_session_${original.id}").performClick()
+        compose.onNodeWithTag("new_chat_button").performClick()
+        assertEquals(listOf(original), storage.loadChatSessions())
+        compose.onNodeWithTag("chat_history_button").performClick()
+        waitForTag("chat_session_${original.id}")
+        compose.onNodeWithTag("chat_session_${original.id}").performClick()
+        compose.onNodeWithTag("chat_history_button").performClick()
+        waitForTag("delete_chat_${original.id}")
+        compose.onNodeWithTag("delete_chat_${original.id}").performClick()
         compose.onNodeWithTag("confirm_delete_chat").performClick()
-        assertFalse(storage.getChatSessionIds().contains(freshId))
-        assertNotNull(storage.loadChatSession(original.id))
-        assertNotEquals(freshId, storage.getActiveChatSessionId())
+        assertTrue(storage.getChatSessionIds().isEmpty())
+        assertTrue(storage.getActiveOrLatestChatSession().messages.isEmpty())
+        assertTrue(storage.loadChatSessions().isEmpty())
     }
 
     @Test fun htmlAndLegacyExecutionResultsOnlyOfferCopy() {

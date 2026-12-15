@@ -1,5 +1,7 @@
 package com.example.ui.hermes
 
+import com.example.ui.components.*
+import androidx.compose.runtime.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -10,14 +12,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -25,7 +25,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
 import com.example.data.hermes.ChatMessage
 import com.example.data.preferences.AppPreferences
 import com.example.ui.i18n.tr
@@ -35,7 +34,8 @@ internal fun ChatWelcome(configured: Boolean, focused: Boolean, onSetup: () -> U
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp).testTag("chat_welcome"),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Image(painterResource(R.drawable.homeserver_mark), null, Modifier.size(80.dp))
+        CompanionArt(Pal.Hermes, Modifier.widthIn(max = 222.dp).fillMaxWidth().aspectRatio(1.25f), focused)
+        Spacer(Modifier.height(14.dp))
         Text(if (focused) "Server & Web" else tr("Mau bahas apa?", "Where should we start?"), fontWeight = FontWeight.Bold,
             fontSize = 25.sp, lineHeight = 34.sp, letterSpacing = (-.6).sp)
         Spacer(Modifier.height(20.dp))
@@ -59,11 +59,11 @@ internal fun ChatWelcome(configured: Boolean, focused: Boolean, onSetup: () -> U
             )
             prompts.forEachIndexed { index, (icon, label, prompt) ->
                 Row(Modifier.widthIn(max = 350.dp).fillMaxWidth().padding(vertical = 4.dp)
-                    .clip(RoundedCornerShape(16.dp)).background(colors.surface)
+                    .springPress().clip(RoundedCornerShape(18.dp)).background(colors.surface)
                     .clickable { onSuggestion(prompt) }.testTag("chat_suggestion_$index")
                     .heightIn(min = 54.dp).padding(horizontal = 16.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(icon, null, Modifier.size(21.dp), tint = colors.primary)
+                    Icon(icon, null, Modifier.size(21.dp), tint = when (index) { 0 -> Mint; 1 -> colors.primary; else -> Lilac })
                     Text(label, Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     Icon(Icons.Default.NorthWest, null, Modifier.size(17.dp), tint = colors.onSurfaceVariant)
                 }
@@ -76,7 +76,7 @@ internal fun ChatWelcome(configured: Boolean, focused: Boolean, onSetup: () -> U
 internal fun ChatComposer(text: String, onChange: (String) -> Unit, preferences: AppPreferences,
     busy: Boolean, menuOpen: Boolean, onCommands: () -> Unit, onSend: () -> Unit,
     upload: ChatUpload?, provider: String, onRemove: () -> Unit, onModel: () -> Unit,
-    onPick: (Boolean) -> Unit, loading: Boolean, reply: ChatMessage?, cancelReply: () -> Unit, jump: (String) -> Unit) {
+    onEffort: (String) -> Unit, onPick: (Boolean) -> Unit, loading: Boolean, reply: ChatMessage?, cancelReply: () -> Unit, jump: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val enabled = !busy && (text.isNotBlank() || upload != null)
     val hint = tr("Pesan untuk Hermes", "Message Hermes")
@@ -86,8 +86,7 @@ internal fun ChatComposer(text: String, onChange: (String) -> Unit, preferences:
         if (reply != null) QuotedMessage(reply, { jump(reply.id) }, cancelReply)
         if (upload != null) UploadCard(upload, provider, onRemove)
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-            AddToChat(upload == null && !busy, menuOpen, onCommands, onPick)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             BasicTextField(value = text, onValueChange = onChange,
                 modifier = Modifier.weight(1f).testTag("hermes_chat_input").semantics { contentDescription = hint }
                     .onPreviewKeyEvent { event ->
@@ -114,10 +113,38 @@ internal fun ChatComposer(text: String, onChange: (String) -> Unit, preferences:
                         field()
                     }
                 })
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            AddToChat(upload == null && !busy, menuOpen, onCommands, onPick)
+            BoxWithConstraints(Modifier.weight(1f)) {
+                val compact = maxWidth < 166.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale
+                var expanded by remember { mutableStateOf(false) }
+                val levels = listOf("" to "Default", "low" to "Low", "medium" to "Medium", "high" to "High")
+                val current = levels.firstOrNull { it.first == preferences.chatEffort }?.second ?: "Default"
+                FilledTonalButton({ expanded = true }, enabled = !busy,
+                    modifier = Modifier.springPress().testTag("composer_effort"),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer)) {
+                    if (!compact) {
+                        Icon(Icons.Default.Speed, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(if (compact) current else "Effort: $current", Modifier.weight(1f, fill = false), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(Icons.Default.ExpandMore, if (compact) "Effort" else null, Modifier.size(18.dp))
+                }
+                AppMenu(expanded, { expanded = false }) {
+                    levels.forEach { (id, label) ->
+                        DropdownMenuItem(text = { Text(label) }, modifier = Modifier.testTag("composer_effort_$label"),
+                            leadingIcon = { Icon(Icons.Default.Speed, null, tint = Lilac) },
+                            trailingIcon = { if (id == preferences.chatEffort) Icon(Icons.Default.CheckCircle, null, tint = colors.primary) },
+                            onClick = { expanded = false; onEffort(id) })
+                    }
+                }
+            }
             if (text.isEmpty() && upload == null) IconButton(onModel, Modifier.testTag("chat_model_button"), enabled = !busy) {
                 Icon(Icons.Default.Tune, tr("Pilih model", "Choose model"), Modifier.size(21.dp), tint = colors.onSurfaceVariant)
             }
-            IconButton(onSend, Modifier.testTag("hermes_send_button"), enabled = enabled) {
+            IconButton(onSend, Modifier.springPress().testTag("hermes_send_button"), enabled = enabled) {
                 Box(Modifier.size(40.dp).background(if (enabled) colors.primary else colors.surfaceContainerHighest, CircleShape),
                     contentAlignment = Alignment.Center) {
                     Icon(Icons.Default.ArrowUpward, tr("Kirim", "Send"), Modifier.size(23.dp),

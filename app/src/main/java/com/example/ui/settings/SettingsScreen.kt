@@ -1,5 +1,6 @@
 package com.example.ui.settings
 
+import androidx.compose.foundation.layout.Box
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -29,7 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
@@ -37,7 +36,6 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SmartToy
-import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.Warning
 import com.example.ui.components.*
 import androidx.compose.material3.AlertDialog
@@ -75,6 +73,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.BuildConfig
 import com.example.data.hermes.HermesApiClient
+import com.example.data.model.HostMascot
 import com.example.data.model.ServerConfig
 import com.example.ui.hermes.ModelPickerSheet
 import com.example.ui.i18n.tr
@@ -82,7 +81,6 @@ import com.example.data.security.EncryptedStorage
 import com.example.ui.theme.BurntOrange
 import com.example.ui.theme.NavyDarkBackground
 import com.example.ui.theme.NavyDarkBorder
-import com.example.ui.theme.NavyDarkCard
 import com.example.ui.theme.NavyDarkSurface
 import com.example.ui.theme.TerminalRed
 import com.example.ui.theme.TextPrimary
@@ -102,6 +100,8 @@ fun SettingsScreen(
     sectionEntry: String? = null,
     onExitDetail: (() -> Unit)? = null,
     externalConfig: ServerConfig? = null,
+    requestedProvider: com.example.data.model.LlmProvider? = null,
+    onProviderHandled: () -> Unit = {},
     bottomOverlayInset: androidx.compose.ui.unit.Dp = 0.dp,
     viewModel: SettingsViewModel = viewModel(
         factory = SettingsViewModel.provideFactory(encryptedStorage, hermesClient)
@@ -136,7 +136,16 @@ fun SettingsScreen(
     }
     androidx.activity.compose.BackHandler(enabled = isTabActive && activeSection != "app") { navigateUp() }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(externalConfig) { if (externalConfig != null) viewModel.syncExternalSelection() }
+    LaunchedEffect(externalConfig, requestedProvider) {
+        if (externalConfig != null) viewModel.syncExternalSelection()
+        if (requestedProvider != null) {
+            viewModel.beginProviderSetup(requestedProvider)
+            onProviderHandled()
+        }
+    }
+    LaunchedEffect(isTabActive, activeSection) {
+        if (!isTabActive || activeSection != "provider") viewModel.leaveProviderPage()
+    }
 
     var confirmDelete by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
@@ -152,7 +161,7 @@ fun SettingsScreen(
         confirmButton = { TextButton(onClick = { confirmDelete = false; viewModel.deleteCurrentProfile(onConfigUpdated) }) {
             Text(tr("Hapus", "Delete"), color = TerminalRed)
         } }, dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(tr("Batal", "Cancel")) } })
-    if (showSettingsModelPicker) ModelPickerSheet(hermesClient, uiState.buildServerConfig(),
+    if (isTabActive && activeSection == "provider" && showSettingsModelPicker) ModelPickerSheet(hermesClient, uiState.buildServerConfig(),
         onSelect = { viewModel.updateHermesModel(it); showSettingsModelPicker = false },
         onDismiss = { showSettingsModelPicker = false }, onOpenSettings = { showSettingsModelPicker = false })
     var legalText by remember { mutableStateOf<String?>(null) }
@@ -179,8 +188,8 @@ fun SettingsScreen(
     }
 
     if (activeSection == "add_host") {
-        AddHostScreen(modifier, bottomOverlayInset, onCancel = { navigateUp() }) { name, host, port, user, secret ->
-            if (viewModel.saveNewProfile(name, host, port, user, secret, onConfigUpdated)) navigateUp()
+        AddHostScreen(modifier, bottomOverlayInset, onCancel = { navigateUp() }) { name, mascot, host, port, user, secret ->
+            if (viewModel.saveNewProfile(name, mascot, host, port, user, secret, onConfigUpdated)) navigateUp()
         }
         return
     }
@@ -189,7 +198,7 @@ fun SettingsScreen(
         FormDialog(
             onDismissRequest = { if (!backupBusy) { showBackupPasswordDialog = false; backupPassword = "" } },
             modifier = Modifier.testTag("backup_dialog"),
-            title = { PanelTitle(Icons.Default.Lock, tr("Enkripsi backup", "Encrypt backup")) },
+            title = { PanelTitle(Icons.Default.Lock, tr("Enkripsi backup", "Encrypt backup"), pal = Pal.Lock) },
             dismissButton = { TextButton(enabled = !backupBusy, onClick = { showBackupPasswordDialog = false; backupPassword = "" }) {
                 Text(tr("Batal", "Cancel"))
             } },
@@ -197,11 +206,20 @@ fun SettingsScreen(
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(tr("Gunakan password minimal 12 karakter. Password ini diperlukan untuk memulihkan backup di perangkat lain.", "Use at least 12 characters. You need this password to restore the backup on another device."))
                     OutlinedTextField(modifier = Modifier.fillMaxWidth(), shape = FieldShape, singleLine = true, value = backupPassword, onValueChange = { backupPassword = it },
-                        label = { Text(tr("Password backup", "Backup password")) }, visualTransformation = PasswordVisualTransformation())
+                        label = { Text(tr("Password backup", "Backup password")) }, visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password))
+                    val filled = backupPassword.length.coerceAtMost(12)
+                    val ink = if (filled == 12) Mint else MaterialTheme.colorScheme.primary
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        repeat(12) { i ->
+                            Box(Modifier.weight(1f).height(6.dp).background(if (i < filled) ink else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(50)))
+                        }
+                        Text("$filled / 12", color = ink, style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             },
             confirmButton = {
-                Button(shape = FieldShape, enabled = backupPassword.length >= 12 && !backupBusy, onClick = {
+                Button(modifier = Modifier.springPress(), shape = FieldShape, enabled = backupPassword.length >= 12 && !backupBusy, onClick = {
                     backupBusy = true
                     scope.launch {
                         val result = withContext(Dispatchers.IO) { runCatching { viewModel.exportProfiles(backupPassword) } }
@@ -217,7 +235,7 @@ fun SettingsScreen(
     if (showExportDialog) {
         FormDialog(
             onDismissRequest = { showExportDialog = false },
-            title = { PanelTitle(Icons.Default.FileDownload, tr("Ekspor profil koneksi", "Export connection profiles")) },
+            title = { PanelTitle(Icons.Default.FileDownload, tr("Ekspor profil koneksi", "Export connection profiles"), pal = Pal.Doc) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
@@ -296,7 +314,7 @@ fun SettingsScreen(
         FormDialog(
             modifier = Modifier.testTag("import_dialog"),
             onDismissRequest = { if (!backupBusy) { showImportDialog = false; backupPassword = ""; importInputText = "" } },
-            title = { PanelTitle(Icons.Default.FileUpload, tr("Impor profil koneksi", "Import connection profiles")) },
+            title = { PanelTitle(Icons.Default.FileUpload, tr("Impor profil koneksi", "Import connection profiles"), pal = Pal.MiniFolder) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(modifier = Modifier.fillMaxWidth(), shape = FieldShape, singleLine = true, value = backupPassword, onValueChange = { backupPassword = it },
@@ -446,39 +464,54 @@ fun SettingsScreen(
                         ProfileOptions(uiState, { viewModel.selectProfile(it, onConfigUpdated) }, { openSection("add_host") })
                     }
                     item("profile_edit") {
-                        SettingsGroup(tr("Profil aktif", "Active profile")) {
-                            FormField(uiState.profileName, viewModel::updateProfileName, tr("Nama profil", "Profile name"),
-                                Modifier.padding(14.dp).testTag("profile_name"))
-                            SettingsDivider(false)
-                            SettingsRow(Icons.Default.Dns, tr("Koneksi SSH", "SSH connection"), "edit_profile_ssh") { openSection("ssh") }
-                            SettingsDivider()
-                            SettingsRow(Icons.Default.SmartToy, "Provider & model", "edit_profile_provider") { openSection("provider") }
+                        Column {
+                            Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(tr("Profil aktif", "Active profile"), Modifier.weight(1f), color = TextSecondary, style = MaterialTheme.typography.labelLarge)
+                                ProfileMenu(uiState.profiles.size > 1, { confirmClear = true }, { confirmDelete = true })
+                            }
+                            SettingsGroup {
+                                HostIdentity(uiState.profileName, viewModel::updateProfileName, uiState.profileMascot,
+                                    viewModel::updateProfileMascot)
+                                SettingsDivider(false)
+                                SettingsRow(Icons.Default.Dns, tr("Koneksi SSH", "SSH connection"), "edit_profile_ssh") { openSection("ssh") }
+                                SettingsDivider()
+                                SettingsRow(Icons.Default.SmartToy, "Provider & model", "edit_profile_provider") { openSection("provider") }
+                            }
                         }
                     }
                     item("backups") {
-                        SettingsGroup(tr("Cadangan", "Backup")) {
-                            SettingsRow(Icons.Default.FileDownload, tr("Ekspor profil", "Export profiles"), "profile_export") {
-                                backupPassword = ""
-                                showBackupPasswordDialog = true
-                            }
-                            SettingsDivider()
-                            SettingsRow(Icons.Default.FileUpload, tr("Impor profil", "Import profiles"), "profile_import") {
-                                importInputText = ""
-                                showImportDialog = true
-                            }
-                        }
-                    }
-                    item("profile_actions") {
-                        SettingsGroup {
-                            SettingsRow(Icons.Default.VpnKey, tr("Kosongkan isian koneksi", "Clear connection fields"), "clear_profile_fields", danger = true) { confirmClear = true }
-                            if (uiState.profiles.size > 1) {
-                                SettingsDivider()
-                                SettingsRow(Icons.Default.DeleteOutline, tr("Hapus profil aktif", "Delete active profile"), "delete_profile", danger = true) { confirmDelete = true }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(tr("Cadangan", "Backup"), Modifier.padding(start = 4.dp), color = TextSecondary, style = MaterialTheme.typography.labelLarge)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                for (exporting in listOf(true, false)) {
+                                    androidx.compose.material3.FilledTonalButton(onClick = {
+                                        if (exporting) {
+                                            backupPassword = ""
+                                            showBackupPasswordDialog = true
+                                        } else {
+                                            importInputText = ""
+                                            showImportDialog = true
+                                        }
+                                    }, modifier = Modifier.weight(1f).springPress().testTag(if (exporting) "profile_export" else "profile_import"),
+                                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surface,
+                                            contentColor = MaterialTheme.colorScheme.primary), shape = FieldShape,
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 16.dp)) {
+                                        Icon(if (exporting) Icons.Default.FileDownload else Icons.Default.FileUpload, null, Modifier.size(20.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(if (exporting) tr("Ekspor profil", "Export profiles") else tr("Impor profil", "Import profiles"))
+                                    }
+                                }
                             }
                         }
                     }
                 }
                 "ssh" -> {
+                    if (!uiState.activeProfile.config.isSshConfigured) item("first_host_identity") {
+                        SettingsGroup {
+                            HostIdentity(uiState.profileName, viewModel::updateProfileName, uiState.profileMascot,
+                                viewModel::updateProfileMascot)
+                        }
+                    }
                     item("ssh") {
                         FormGroup(tr("Alamat dan akun", "Address and account")) {
                             AddressFields(uiState.host, uiState.portText, uiState.user, viewModel::updateHost, viewModel::updatePort, viewModel::updateUser)
@@ -495,14 +528,14 @@ fun SettingsScreen(
                             ProviderFields(uiState, viewModel) { focus.clearFocus(); showSettingsModelPicker = true }
                         }
                     }
-                    item("provider_test") { TestConnection(true, uiState.isTestingHermes, uiState.hermesTestResult, viewModel::testHermesEndpoint) }
+                    item("provider_test") { TestConnection(true, uiState.isTestingHermes || uiState.isCheckingAccess, uiState.hermesTestResult, viewModel::testHermesEndpoint) }
                 }
                 "updates" -> item("updates") { UpdatePanel(isTabActive) }
                 "about" -> {
                     item("security") {
                         SettingsGroup("Hermes Home · ${BuildConfig.VERSION_NAME}") {
                             Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Icon(Icons.Default.Lock, null, tint = BurntOrange)
+                                CompanionArt(Pal.Shield, Modifier.size(60.dp))
                                 Text(tr("Kredensial disimpan terenkripsi menggunakan Android Keystore.", "Credentials are encrypted using Android Keystore."),
                                     color = TextPrimary, style = MaterialTheme.typography.bodyMedium)
                             }
@@ -531,8 +564,9 @@ private fun AddHostScreen(
     modifier: Modifier,
     bottomInset: androidx.compose.ui.unit.Dp,
     onCancel: () -> Unit,
-    onSave: (String, String, String, String, String) -> Unit
+    onSave: (String, HostMascot, String, String, String, String) -> Unit
 ) {
+    var mascot by remember { mutableStateOf(HostMascot.SERVER) }
     var newProfileName by remember { mutableStateOf("") }
     var newProfileHost by remember { mutableStateOf("") }
     var newProfilePort by remember { mutableStateOf("22") }
@@ -542,13 +576,13 @@ private fun AddHostScreen(
 
     val validPort = newProfilePort.toIntOrNull()?.let { it in 1..65535 } == true
     val valid = newProfileName.isNotBlank() && newProfileHost.isNotBlank() && newProfileUser.isNotBlank() && validPort
-    val submit = { onSave(newProfileName, newProfileHost, newProfilePort, newProfileUser, newProfilePassword) }
+    val submit = { onSave(newProfileName, mascot, newProfileHost, newProfilePort, newProfileUser, newProfilePassword) }
     Column(modifier.fillMaxSize().background(NavyDarkBackground).padding(bottom = bottomInset)) {
         SettingsBar("add_host", "", onBack = onCancel, onSave = submit, canSave = valid)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             SettingsGroup {
-                FormField(newProfileName, { newProfileName = it }, tr("Nama profil", "Profile name"), Modifier.padding(14.dp))
+                HostIdentity(newProfileName, { newProfileName = it }, mascot, { mascot = it })
             }
             FormGroup(tr("Koneksi SSH", "SSH connection")) {
                 AddressFields(newProfileHost, newProfilePort, newProfileUser, { newProfileHost = it }, { newProfilePort = it }, { newProfileUser = it })

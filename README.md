@@ -1,42 +1,44 @@
 <p align="center">
-  <img src="image/v1.4/cover.png" width="100%" alt="Hermes Home — Your homeserver, in your pocket. Android screens showing Linux metrics and an AI conversation about disk space." />
+  <a href="https://knxxy205.github.io/hermes-home-website/en/"><img src="image/v1.5/cover.png" width="100%" alt="Hermes Home for Android with Kedip, Terminal, Folder and Hermes" /></a>
+</p>
+
+<p align="center"><strong>English</strong> · <a href="README.id.md">Bahasa Indonesia</a></p>
+
+<p align="center">
+  <strong>Hi, I’m Kedip!</strong><br />
+  Check on your Linux server from Android, move files over SFTP and open an SSH session when something needs fixing.
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="README.id.md">Bahasa Indonesia</a>
+  <a href="https://github.com/knxxy205/Hermes-Home/releases/download/v1.5.0-beta.1/Hermes-Home-v1.5.0-beta.1.apk"><img src="image/v1.4/download.png" width="188" alt="Download beta APK" /></a><br />
+  <sub><a href="https://github.com/knxxy205/Hermes-Home/releases/tag/v1.5.0-beta.1">v1.5.0-beta.1 · Release notes and SHA-256</a>　·　Android 7.0+　·　<a href="LICENSE">GPL-3.0-only</a></sub>
 </p>
 
 <p align="center">
-  Check your Linux server, open an SSH session, and move files from Android.<br />
-  Use the phone’s own shell offline, or connect an AI provider when you need a second opinion.
+  <a href="https://knxxy205.github.io/hermes-home-website/en/#demo"><strong>Try the demo</strong></a>　·　<a href="#quick-start">Quick start</a>　·　<a href="#updating-an-existing-installation">How to update</a>　·　<a href="docs/user-guide.md">User guide</a>　·　<a href="CHANGELOG.md">Changelog</a>　·　<a href="https://github.com/knxxy205/Hermes-Home/issues">Report a bug</a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/knxxy205/Hermes-Home/releases/download/v1.4.0-beta.1/Hermes-Home-v1.4.0-beta.1.apk"><img src="image/v1.4/download.png" width="200" alt="Download the signed Hermes Home v1.4.0-beta.1 APK" /></a><br />
-  <sub><a href="https://github.com/knxxy205/Hermes-Home/releases/tag/v1.4.0-beta.1">v1.4.0-beta.1 · Release notes &amp; checksum</a>　·　Android 7.0+　·　<a href="LICENSE">GPL-3.0-only</a></sub>
-</p>
+<p align="center"><sub>On the official 1.4 release? Open <strong>Settings → App updates → Check for updates</strong>.</sub></p>
+
+## What’s new in 1.5
+
+Pick one of **nine mascots** for each server. Spot **17 file and folder types** by their illustrations. Switch providers right in the Hermes model picker. After browsing an older conversation, tap **New chat** to return to your unsent draft while the app stays open.
 
 <p align="center">
-  <a href="#quick-start">Quick start</a>　·　<a href="docs/user-guide.md">User guide</a>　·　<a href="CHANGELOG.md">Changelog</a>　·　<a href="https://knxxy205.github.io/hermes-home-website/">Website</a>　·　<a href="https://github.com/knxxy205/Hermes-Home/issues">Report a bug</a>
-</p>
-
-## What’s new in 1.4
-
-<p align="center">
-  <img src="image/v1.4/home.png" width="30%" alt="Home showing CPU, RAM, disk usage, uptime and Docker container count" />
+  <img src="image/v1.5/home.png" width="30%" alt="Home showing CPU, RAM, disk usage, uptime and Docker container count" />
   &nbsp;
-  <img src="image/v1.4/terminal.png" width="30%" alt="Interactive Android shell with arrow keys, modifiers and function keys" />
+  <img src="image/v1.5/terminal.png" width="30%" alt="Terminal with saved commands" />
   &nbsp;
-  <img src="image/v1.4/files.png" width="28.7%" alt="SFTP folder with breadcrumbs, search, files and an upload action" />
+  <img src="image/v1.5/files.png" width="28.7%" alt="SFTP folder with breadcrumbs, search, files and an upload action" />
 </p>
 
 | Open | What you can do |
 | :--- | :--- |
-| [**Home**](docs/user-guide.md#home) | Check CPU, RAM, storage and uptime over SSH. See which Docker containers stopped, inspect their images, or open a saved web service. No monitoring agent required. |
-| [**Terminal**](docs/user-guide.md#terminal) | Keep up to five SSH and on-device sessions open. Search scrollback, copy a selection, review multiline pastes and reuse saved commands. |
-| [**Files**](docs/user-guide.md#files-over-sftp) | Search remote folders, preview files, queue SFTP uploads and retry unfinished transfers. Send a text preview to a chat draft without sharing it yet. |
-| [**Hermes**](docs/user-guide.md#hermes-chat) | Attach a photo or Markdown file, quote an older message and copy code. Switch between **Server & Web** and **General** without losing your draft. |
-| [**Settings**](docs/user-guide.md#appearance-profiles-and-app-lock) | Switch profiles, back up connections, choose English or Indonesian, follow the system theme and turn on update notifications. |
+| <img src="image/v1.5/server.svg" width="32" alt="" /> [**Home**](docs/user-guide.md#home) | Check CPU, RAM, storage and uptime over SSH. See which Docker containers stopped, inspect their images, or open a saved web service. No monitoring agent required. |
+| <img src="image/v1.5/shell.svg" width="32" alt="" /> [**Terminal**](docs/user-guide.md#terminal) | Keep up to five SSH and on-device sessions open. Search scrollback, copy a selection, review multiline pastes and reuse saved commands. |
+| <img src="image/v1.5/folder.svg" width="32" alt="" /> [**Files**](docs/user-guide.md#files-over-sftp) | Search remote folders, preview files, queue SFTP uploads and retry unfinished transfers. Send a text preview to a chat draft without sharing it yet. |
+| <img src="image/v1.5/hermes.svg" width="32" alt="" /> [**Hermes**](docs/user-guide.md#hermes-chat) | Attach a photo or Markdown file, quote an older message and copy code. Switch between **Server & Web** and **General** without losing your draft. |
+| <img src="image/v1.5/gift.svg" width="32" alt="" /> [**Settings**](docs/user-guide.md#appearance-profiles-and-app-lock) | Switch profiles, back up connections, choose English or Indonesian, follow the system theme and turn on update notifications. |
 
 <details>
 <summary><strong>More screens · New connection, chat and settings</strong></summary>
@@ -44,14 +46,14 @@
 <p align="center">
   <img src="image/v1.4/connect.png" width="30%" alt="New connection dialog with separate SSH and local shell options" />
   &nbsp;
-  <img src="image/v1.4/chat.png" width="28.7%" alt="A disk-space question with a command to review before running" />
+  <img src="image/v1.5/chat.png" width="28.7%" alt="Hermes Chat welcome screen with suggested questions" />
   &nbsp;
-  <img src="image/v1.4/settings.png" width="30%" alt="Server profiles, appearance, language, privacy and updates in Settings" />
+  <img src="image/v1.5/settings.png" width="30%" alt="Server profiles, appearance, language, privacy and updates in Settings" />
 </p>
 
 </details>
 
-<sub>These are 1.4 test renders in Indonesian, with sample hosts, metrics, files and conversations. Tap a screen to enlarge it.</sub>
+<sub>These screens use sample data. The connection dialog is from 1.4. Tap a screen to enlarge it.</sub>
 
 ## Quick start
 
@@ -77,7 +79,7 @@ Open a text file in **Files → Ask Hermes**. Check the draft and destination, r
 
 ## Updating an existing installation
 
-**Coming from 1.3.x?** Install the signed 1.4 APK once over your existing GitHub beta. Keep the old app installed and keep its data. **Preview** is a separate app and does not share profiles or chats with the release.
+**Coming from 1.3.x?** Install the latest signed APK once over your existing GitHub beta. Keep the old app installed and keep its data. **Preview** is a separate app and does not share profiles or chats with the release.
 
 1. Open **Settings → App updates → Check for updates**.
 2. For notifications, enable **Automatic checks** and allow notifications. Android schedules a version check roughly every 12 hours while online. It does not download APKs in the background.
@@ -111,8 +113,10 @@ The debug build installs as **Hermes Home Preview**. [Build outputs](docs/user-g
 - File downloads need the app process to remain alive. Folder downloads and nonempty-folder deletion are not supported.
 - Android power restrictions and network changes can interrupt sessions. A physical-device upgrade retaining existing profiles and chats still needs verification.
 
-The 1.4 candidate passed **134 JVM tests** and **11 Python tests** locally. Building the instrumentation APK is not the same as running it on a phone. [Release workflow](https://github.com/knxxy205/Hermes-Home/actions/workflows/release-beta.yml) · [Full testing notes](docs/user-guide.md#beta-limitations)
+[Release workflow](https://github.com/knxxy205/Hermes-Home/actions/workflows/release-beta.yml) · [Full testing notes](docs/user-guide.md#beta-limitations)
 
 ---
 
 Hermes Home is licensed under [GPL-3.0-only](LICENSE). The terminal emulator and renderer derive from [Termux](https://github.com/termux/termux-app) v0.118.0. Upstream notices and exceptions remain in effect. [License details](docs/license-review.md) · [Back to top](#top)
+
+<p align="center"><img src="image/v1.5/guard.svg" width="116" alt="" /><br /><sub>All quiet on the server? Time for a break.　·　<a href="https://knxxy205.github.io/hermes-home-website/en/">Website</a></sub></p>
