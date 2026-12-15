@@ -140,8 +140,10 @@ androidComponents {
 
 val testJavaToolchains = extensions.getByType<JavaToolchainService>()
 tasks.withType<Test>().configureEach {
-  // Use Gradle's Maven Central endpoint for Robolectric SDKs as well.
-  systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+  // Shared GitHub runners can hit Maven Central's rate limit on large Android SDK jars.
+  if (System.getenv("GITHUB_ACTIONS") == "true") {
+    systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+  }
   javaLauncher.set(testJavaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
 }
 
