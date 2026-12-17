@@ -10,6 +10,8 @@ import com.example.data.model.ServerConfig
 import com.example.data.sftp.RemoteFileItem
 import com.example.data.sftp.SftpManager
 import com.example.data.sftp.DownloadDestination
+import com.example.data.sftp.DownloadedDocument
+import com.example.data.transfer.DownloadNotifications
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,10 +20,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.InputStream
-import com.example.data.sftp.FilePreview
-import android.graphics.Bitmap
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
@@ -31,13 +29,19 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import androidx.work.ExistingWorkPolicy
 import com.example.data.security.EncryptedStorage
+import com.example.R
+import com.example.data.transfer.UploadEntry
+import com.example.data.transfer.UploadException
+import com.example.data.transfer.UploadQueue
+import com.example.ui.i18n.AppLanguage
 import com.example.data.worker.SftpUploadWorker
 import org.json.JSONArray
 
-data class ImagePreview(val name: String, val bitmap: Bitmap? = null, val error: String? = null)
-
 data class FilesUiState(
     val currentPath: String = "",
+    // Compare the revision before files so publishing a long search prefix stays constant-time.
+    val listingRequest: Int = 0,
+    val filesRevision: Long = 0,
     val files: List<RemoteFileItem> = emptyList(),
     val isLoading: Boolean = false,
     val isSearching: Boolean = false,
@@ -47,14 +51,14 @@ data class FilesUiState(
     val isChoosingDownloadFolder: Boolean = false,
     val isDeleting: Boolean = false,
     val downloadingFileName: String? = null,
+    val downloadPercent: Int? = null,
+    val downloadResult: DownloadResult? = null,
     val transferStatus: String? = null,
     val transferFailed: Boolean = false,
     val errorMessage: String? = null,
     val statusMessage: String? = null,
     val searchQuery: String = "",
-    val searchNotice: String? = null,
-    val viewingFileContent: Pair<String, String>? = null,
-    val imagePreview: ImagePreview? = null
+    val searchNotice: String? = null
 )
 
 // A model or provider change must not switch the SFTP working directory.
@@ -67,20 +71,10 @@ class FilesViewModel(
 
     private val _uiState = MutableStateFlow(FilesUiState())
     val uiState: StateFlow<FilesUiState> = _uiState.asStateFlow()
-    private var previewJob: Job? = null
     private var listingJob: Job? = null
     @Volatile private var listingGeneration = 0
     private data class DirectorySnapshot(val path: String, val config: ServerConfig, val files: List<RemoteFileItem>)
     private var directorySnapshot: DirectorySnapshot? = null
-    private var previewGeneration = 0
-
-    fun closeImagePreview() {
-        previewGeneration++
-        previewJob?.cancel()
-        val oldBitmap = _uiState.value.imagePreview?.bitmap
-        _uiState.update { it.copy(imagePreview = null) }
-        if (oldBitmap != null && !oldBitmap.isRecycled) oldBitmap.recycle()
-    }
 
     fun updateSearchQuery(query: String) {
         _uiState.update { it.copy(searchQuery = query) }
@@ -90,7 +84,9 @@ class FilesViewModel(
             listingGeneration++
             listingJob?.cancel()
             _uiState.update {
-                it.copy(files = snapshot.files, isLoading = false, isSearching = false, errorMessage = null, searchNotice = null)
+                it.copy(listingRequest = listingGeneration, filesRevision = it.filesRevision + 1,
+                    files = snapshot.files, isLoading = false,
+                    isSearching = false, errorMessage = null, searchNotice = null)
             }
         } else {
             loadFiles(config = config)
@@ -111,14 +107,18 @@ class FilesViewModel(
         _uiState.update { it.copy(transferStatus = message, transferFailed = failed) }
     }
 
-    fun setViewingFile(content: Pair<String, String>?) {
-        _uiState.update { it.copy(viewingFileContent = content) }
+    internal fun isListingFor(target: ServerConfig) = lastConfig?.sftpTarget() == target
+
+    internal fun canAskAbout(item: RemoteFileItem, config: ServerConfig): Boolean {
+        val state = _uiState.value
+        // Only the actual row from this listing may open a draft, even when a refresh
+        // or a different server produces an identical path and metadata.
+        return !state.isLoading && lastConfig?.sftpTarget() == config.sftpTarget() && state.files.any { it === item }
     }
 
     fun navigateTo(path: String, config: ServerConfig) {
-        closeImagePreview()
-        _uiState.update { it.copy(currentPath = path, searchQuery = "", viewingFileContent = null) }
-        loadFiles(path, config)
+        _uiState.update { it.copy(currentPath = path, searchQuery = "") }
+        loadFiles(path, config, explicitNavigation = true)
     }
 
     fun canNavigateUp(): Boolean {
@@ -137,14 +137,13 @@ class FilesViewModel(
 
     fun currentRemotePath(): String = _uiState.value.currentPath
 
-    fun loadFiles(path: String = _uiState.value.currentPath, config: ServerConfig) {
+    fun loadFiles(path: String = _uiState.value.currentPath, config: ServerConfig, explicitNavigation: Boolean = false) {
         if (path != _uiState.value.currentPath) return
         val profileChanged = lastConfig != null && lastConfig?.sftpTarget() != config.sftpTarget()
         lastConfig = config
         if (profileChanged) {
             directorySnapshot = null
-            closeImagePreview()
-            _uiState.update { it.copy(currentPath = "", searchQuery = "", viewingFileContent = null) }
+            _uiState.update { it.copy(currentPath = if (explicitNavigation) path else "", searchQuery = "") }
         }
         listingJob?.cancel()
         val generation = ++listingGeneration
@@ -152,7 +151,8 @@ class FilesViewModel(
         val query = if (profileChanged) "" else _uiState.value.searchQuery
         _uiState.update {
             it.copy(isLoading = query.isBlank(), isSearching = query.isNotBlank(), errorMessage = null,
-                searchNotice = null, files = emptyList(), searchQuery = query)
+                searchNotice = null, listingRequest = generation, filesRevision = it.filesRevision + 1,
+                files = emptyList(), searchQuery = query)
         }
         listingJob = viewModelScope.launch {
             // Each request owns its channel, so an old blocking SFTP call cannot corrupt a new search.
@@ -170,7 +170,11 @@ class FilesViewModel(
                 val (files, notice) = withContext(Dispatchers.IO) {
                     if (query.isBlank()) manager.listFiles(resolvedPath, config).getOrThrow() to null else {
                         val result = manager.searchFiles(resolvedPath, query, config, onProgress = { partial ->
-                            _uiState.update { if (generation == listingGeneration) it.copy(files = partial.files) else it }
+                            _uiState.update {
+                                if (generation == listingGeneration && partial.files.size > it.files.size)
+                                    it.copy(filesRevision = it.filesRevision + 1, files = partial.files)
+                                else it
+                            }
                         }).getOrThrow()
                         val warnings = buildList {
                             if (result.skippedFolders > 0) add("${result.skippedFolders} folder tidak dapat dibaca")
@@ -182,7 +186,8 @@ class FilesViewModel(
                 ensureActive()
                 if (query.isBlank() && generation == listingGeneration) directorySnapshot = DirectorySnapshot(resolvedPath, config, files)
                 if (generation == listingGeneration) _uiState.update {
-                    it.copy(files = files, isLoading = false, isSearching = false, searchNotice = notice)
+                    it.copy(filesRevision = it.filesRevision + 1, files = files, isLoading = false,
+                        isSearching = false, searchNotice = notice)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -224,21 +229,32 @@ class FilesViewModel(
         uris: List<Uri>,
         config: ServerConfig,
         destinationPath: String = _uiState.value.currentPath,
-        uploadProfileId: String? = null
+        uploadProfileId: String? = null,
+        failedNames: List<String>? = null
     ) {
         if (uris.isEmpty()) return
-        val targetPath = destinationPath.trim().let { path ->
-            when {
-                path.isBlank() -> "/"
-                path.startsWith("/") -> path.trimEnd('/').ifBlank { "/" }
-                else -> "/${path.trimEnd('/')}"
-            }
-        }
         val profileId = uploadProfileId ?: EncryptedStorage(context).getActiveProfileId()
+        enqueueUploads(context, uris.size) {
+            UploadQueue.enqueue(context.applicationContext, uris, profileId, destinationPath, config, failedNames)
+        }
+    }
+
+    internal fun uploadReviewed(context: Context, entries: List<UploadEntry>, config: ServerConfig,
+                                profileId: String, failedNames: List<String>?) {
+        enqueueUploads(context, entries.size) {
+            UploadQueue.enqueueReviewed(context.applicationContext, entries, profileId, config, failedNames)
+        }
+    }
+
+    private fun enqueueUploads(context: Context, count: Int, enqueue: () -> String) {
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { com.example.data.transfer.UploadQueue.enqueue(context.applicationContext, uris, profileId, targetPath) }
-                .onSuccess { _uiState.update { it.copy(transferStatus = null, transferFailed = false, statusMessage = "Antrean upload berjalan di latar belakang (${uris.size} file).") } }
-                .onFailure { error -> _uiState.update { it.copy(statusMessage = error.localizedMessage, transferFailed = true) } }
+            val strings = AppLanguage.context(context)
+            runCatching { enqueue() }
+                .onSuccess { _uiState.update { it.copy(transferStatus = null, transferFailed = false, statusMessage = strings.getString(R.string.upload_enqueued, count)) } }
+                .onFailure { error ->
+                    val message = strings.getString((error as? UploadException)?.issue?.label ?: R.string.upload_unknown_error)
+                    _uiState.update { it.copy(statusMessage = message, transferFailed = true) }
+                }
         }
     }
 
@@ -313,57 +329,6 @@ class FilesViewModel(
         deleteItems(listOf(item), config)
     }
 
-    fun readFile(item: RemoteFileItem, config: ServerConfig, cacheDir: File) {
-        closeImagePreview()
-        if (FilePreview.isImage(item.name)) {
-            val generation = previewGeneration
-            _uiState.update { it.copy(viewingFileContent = null, imagePreview = ImagePreview(item.name)) }
-            previewJob = viewModelScope.launch {
-                try {
-                    val bitmap = withContext(Dispatchers.IO) {
-                        require(item.sizeBytes <= FilePreview.MAX_IMAGE_BYTES) { "Gambar melebihi batas preview 25 MB. Gunakan Download." }
-                        val dir = File(cacheDir, "image-previews").apply { mkdirs() }
-                        // Temporary downloads are removed after decoding, also on failure/cancellation.
-                        val file = File.createTempFile("preview-", ".image", dir)
-                        try {
-                            sftpManager.downloadToLocal(item.path, file, config, !config.isSshConfigured,
-                                FilePreview.MAX_IMAGE_BYTES).getOrThrow()
-                            ensureActive()
-                            FilePreview.decodeImage(file)
-                        } finally { file.delete() }
-                    }
-                    if (generation == previewGeneration) _uiState.update { it.copy(imagePreview = ImagePreview(item.name, bitmap)) }
-                    else if (!bitmap.isRecycled) bitmap.recycle()
-            } catch (e: CancellationException) {
-                throw e
-                } catch (e: Exception) {
-                    if (generation == previewGeneration) _uiState.update { it.copy(imagePreview = ImagePreview(item.name, error = e.message ?: "Gagal membuka gambar")) }
-                }
-            }
-            return
-        }
-        val generation = previewGeneration
-        _uiState.update { it.copy(isLoading = true, viewingFileContent = null) }
-        previewJob = viewModelScope.launch(Dispatchers.IO) {
-            val result = sftpManager.readFileContent(
-                remotePath = item.path,
-                config = config,
-                useSandbox = !config.isSshConfigured
-            )
-            withContext(Dispatchers.Main) {
-                if (generation != previewGeneration) return@withContext
-                _uiState.update { it.copy(isLoading = false) }
-                if (result.isSuccess) {
-                    val content = result.getOrNull() ?: ""
-                    _uiState.update { it.copy(viewingFileContent = Pair(item.name, content)) }
-                } else {
-                    val err = result.exceptionOrNull()
-                    _uiState.update { it.copy(statusMessage = "Gagal membaca file: ${err?.localizedMessage ?: err?.message}") }
-                }
-            }
-        }
-    }
-
     private data class PendingDownload(val files: List<RemoteFileItem>, val config: ServerConfig)
     private var pendingDownload: PendingDownload? = null
 
@@ -381,51 +346,75 @@ class FilesViewModel(
         _uiState.update { it.copy(isChoosingDownloadFolder = false) }
     }
 
-    fun completeDownload(context: Context, destination: Uri?) {
+    private var downloadJob: Job? = null
+    private var retryDownload: PendingDownload? = null
+    internal fun retryItems(config: ServerConfig): List<RemoteFileItem> =
+        retryDownload?.takeIf { it.config.sftpTarget() == config.sftpTarget() }?.files.orEmpty()
+
+    fun cancelDownload() { downloadJob?.cancel() }
+    fun dismissDownload() {
+        retryDownload = null
+        _uiState.update { it.copy(downloadResult = null) }
+    }
+
+    fun completeDownload(context: Context, destination: Uri?, autoOpenId: String? = null) {
         val batch = pendingDownload ?: return
         cancelDownloadPicker()
         if (destination == null) return
-        _uiState.update {
-            it.copy(
-                isDownloading = true,
-                downloadingFileName = "${batch.files.size} file",
-                transferStatus = null,
-                transferFailed = false
-            )
-        }
-        val resolver = context.applicationContext.contentResolver
-        viewModelScope.launch(Dispatchers.IO) {
+        val app = context.applicationContext
+        val count = batch.files.size
+        val source = batch.files.singleOrNull()?.takeIf { it.canAutoOpen() }
+        retryDownload = null
+        _uiState.update { it.copy(isDownloading = true, downloadResult = null, downloadPercent = null) }
+        downloadJob = viewModelScope.launch {
+            val job = coroutineContext[Job]!!
+            val notifications = DownloadNotifications(app) { job.cancel() }
             val manager = if (batch.config.isSshConfigured) SftpManager() else sftpManager
-            val target = DownloadDestination(resolver, destination)
-            var completed = 0
+            val target = DownloadDestination(app.contentResolver, destination)
+            val saved = linkedMapOf<String, DownloadedDocument>()
             val failures = mutableListOf<String>()
             try {
-                batch.files.forEachIndexed { index, item ->
-                    ensureActive()
-                    _uiState.update { it.copy(downloadingFileName = "${index + 1}/${batch.files.size} · ${item.name}") }
+                withContext(Dispatchers.IO) {
                     try {
-                        target.save(item.name) { output ->
-                            manager.downloadToStream(item.path, output, batch.config).getOrThrow()
+                        batch.files.forEachIndexed { index, item ->
+                            ensureActive()
+                            val position = index + 1
+                            _uiState.update { it.copy(downloadingFileName = "$position/$count · ${item.name}", downloadPercent = null) }
+                            notifications.update(position, count, null)
+                            try {
+                                saved[item.path] = target.save(item.name) { output ->
+                                    var previous: Int? = null
+                                    manager.downloadToStream(item.path, output, batch.config) { bytes ->
+                                        val percent = if (item.sizeBytes > 0) (bytes * 100.0 / item.sizeBytes).toInt().coerceIn(0, 99) else null
+                                        if (percent != previous) {
+                                            previous = percent
+                                            _uiState.update { it.copy(downloadPercent = percent) }
+                                        }
+                                        notifications.update(position, count, percent)
+                                    }.getOrThrow()
+                                    ensureActive()
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                failures += item.name
+                                manager.close()
+                            }
                         }
-                        completed++
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        failures += "${item.path}: ${e.localizedMessage ?: "Download gagal"}"
-                        manager.close()
+                    } finally {
+                        notifications.close()
+                        if (manager !== sftpManager) manager.close()
                     }
                 }
             } finally {
-                if (manager !== sftpManager) manager.close()
-                _uiState.update { it.copy(isDownloading = false, downloadingFileName = null) }
-            }
-            _uiState.update {
-                it.copy(
-                    transferStatus = "Download selesai · $completed/${batch.files.size} file tersimpan di folder pilihan" +
-                        if (failures.isNotEmpty()) " · ${failures.size} gagal" else "",
-                    transferFailed = failures.isNotEmpty(),
-                    statusMessage = failures.takeIf { it.isNotEmpty() }?.take(3)?.joinToString("\n")
-                )
+                // Same-named files in separate search results must be retried by path, never by display name.
+                val remaining = batch.files.filterNot { it.path in saved }
+                retryDownload = if (remaining.isEmpty()) null else batch.copy(files = remaining)
+                val consent = autoOpenId?.takeIf { job.isActive && source != null &&
+                    saved[source.path]?.mime == com.example.data.sftp.downloadMime(source.name) }
+                val result = DownloadResult(saved.values.toList(), count, !job.isActive, consent, failures.toList())
+                _uiState.update { it.copy(isDownloading = false, downloadingFileName = null,
+                    downloadPercent = null, downloadResult = result) }
             }
         }
     }

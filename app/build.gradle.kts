@@ -1,4 +1,10 @@
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import org.gradle.api.DefaultTask
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.OutputFile
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.tasks.CacheableTask
@@ -147,8 +153,59 @@ tasks.withType<Test>().configureEach {
   javaLauncher.set(testJavaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
 }
 
-// Some unused dependencies are commented out below instead of being removed.
-// This makes it easy to add them back in the future if needed.
+// The extended icon AAR has one independent Kotlin file per icon and no resources.
+// Use the same small jar at compile time and runtime: missing icons must fail the
+// build, not the first visit to a screen. No shrinking or rewriting app classes.
+@CacheableTask
+abstract class PackageIcons : DefaultTask() {
+  @get:InputFiles @get:PathSensitive(PathSensitivity.NAME_ONLY)
+  abstract val archive: ConfigurableFileCollection
+  @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE)
+  abstract val sources: ConfigurableFileCollection
+  @get:OutputFile abstract val output: RegularFileProperty
+
+  @TaskAction fun pack() {
+    val reference = Regex("""\bIcons\.(AutoMirrored\.)?(Default|Filled|Outlined|Rounded|Sharp|TwoTone)\.(\w+)""")
+    val icons = sources.files.flatMap { source ->
+      reference.findAll(source.readText()).map { match ->
+        val (mirrored, family, name) = match.destructured
+        val prefix = if (mirrored.isEmpty()) "" else "automirrored/"
+        val style = if (family == "Default") "filled" else family.lowercase()
+        "androidx/compose/material/icons/$prefix$style/${name}Kt.class"
+      }.toList()
+    }.toSet()
+    var copied = 0
+    ZipFile(archive.singleFile).use { aar ->
+      ZipInputStream(aar.getInputStream(aar.getEntry("classes.jar"))).use { input ->
+        ZipOutputStream(output.get().asFile.outputStream().buffered()).use { out ->
+          while (true) {
+            val entry = input.nextEntry ?: break
+            if (entry.isDirectory || (entry.name !in icons && !entry.name.startsWith("META-INF/"))) continue
+            if (entry.name in icons) copied++
+            out.putNextEntry(ZipEntry(entry.name).apply { time = 0L })
+            input.copyTo(out)
+            out.closeEntry()
+          }
+        }
+      }
+    }
+    check(copied > 0) { "Extended icon packaging failed" }
+  }
+}
+
+val iconArchive by configurations.creating {
+  isCanBeConsumed = false
+  isTransitive = false
+  attributes {
+    attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+    attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.LIBRARY))
+  }
+}
+val packageIcons = tasks.register<PackageIcons>("packageIcons") {
+  archive.from(iconArchive)
+  sources.from(fileTree("src/main/java") { include("**/*.kt") })
+  output.set(layout.buildDirectory.file("generated/icons/used-icons.jar"))
+}
 dependencies {
   implementation(platform(libs.androidx.compose.bom))
   // implementation(libs.accompanist.permissions)
@@ -161,7 +218,8 @@ dependencies {
   // implementation(libs.androidx.camera.lifecycle)
   // implementation(libs.androidx.camera.view)
   implementation(libs.androidx.compose.material.icons.core)
-  implementation(libs.androidx.compose.material.icons.extended)
+  iconArchive("androidx.compose.material:material-icons-extended-android:1.7.8")
+  implementation(files(packageIcons))
   implementation(libs.androidx.compose.material3)
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.graphics)

@@ -163,7 +163,7 @@ fun SettingsScreen(
         } }, dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(tr("Batal", "Cancel")) } })
     if (isTabActive && activeSection == "provider" && showSettingsModelPicker) ModelPickerSheet(hermesClient, uiState.buildServerConfig(),
         onSelect = { viewModel.updateHermesModel(it); showSettingsModelPicker = false },
-        onDismiss = { showSettingsModelPicker = false }, onOpenSettings = { showSettingsModelPicker = false })
+        profile = uiState.activeProfileId, onDismiss = { showSettingsModelPicker = false }, onOpenSettings = { showSettingsModelPicker = false })
     var legalText by remember { mutableStateOf<String?>(null) }
     var exportPayloadText by remember { mutableStateOf("") }
     var showImportDialog by remember { mutableStateOf(false) }
@@ -296,7 +296,7 @@ fun SettingsScreen(
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSecondary),
                         border = BorderStroke(1.dp, NavyDarkBorder)
                     ) {
-                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp), tint = com.example.ui.components.Mint)
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(tr("Bagikan", "Share"), fontSize = 12.sp)
                     }
@@ -449,15 +449,18 @@ fun SettingsScreen(
         } }, dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(tr("Batal", "Cancel")) } })
 
     Column(modifier.fillMaxSize().background(NavyDarkBackground).padding(bottom = bottomOverlayInset)) {
+        val usageFilter = remember(activeSection) { UsageFilter() }
         SettingsBar(activeSection, uiState.profileName,
             onBack = { navigateUp() },
             canSave = activeSection != "ssh" || uiState.portText.toIntOrNull()?.let { it in 1..65535 } == true,
-            onSave = { focus.clearFocus(); viewModel.saveSettings(onConfigUpdated) })
+            onSave = { focus.clearFocus(); viewModel.saveSettings(onConfigUpdated) },
+            action = { if (activeSection == "usage") UsageFilterButton(usageFilter) })
         LazyColumn(state = scrollState, modifier = Modifier.weight(1f).fillMaxWidth().testTag("settings_list"),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)) {
             when (activeSection) {
                 "terminal" -> item("terminal_preferences") { TerminalPreferences(appearance, appearanceStore::update) }
+                "usage" -> item("usage") { ChatUsagePanel(usageFilter) }
                 "chat" -> item("chat_preferences") { ChatPreferences(appearance, appearanceStore::update) }
                 "connection" -> {
                     item("profiles") {

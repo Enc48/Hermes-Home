@@ -54,6 +54,7 @@ Before a wider rollout, test an update from 1.3.2 without uninstalling and confi
 - Working sessions hide the main navigation. Tap the output to type, swipe the shortcut strip for modifiers and arrows, and tap the active tab to manage sessions. The back arrow restores navigation without closing SSH. Use **+** for another connection or **×** to confirm closing the current session.
 - Tap the grid to switch between editing keys, saved commands, history and appearance. The keyboard icon returns to typing. History sends previous and next to the current shell. Recent commands includes shortcuts inserted from Home or Terminal and common commands recognized in the session’s recent output. Tap an entry to review it. The list stays with its session when switching tabs.
 - The Terminal settings icon opens preferences in place. Use Files or the active host’s menu for SFTP. Back from SSH or provider settings opened in Server profiles returns to that profile list. Shortcuts from other tabs return to the tab that opened them.
+- In the local Preview, enable **Use tmux**, select a host and choose plain SSH, a new tmux session or a saved one. Drag down on a tmux terminal to read a snapshot with up to 1,000 prior lines (512 KiB response limit). Tap **Back to terminal** to see live output.
 - Choose a terminal font, size and one of six terminal palettes. The preview changes the actual session and keeps the app theme separate.
 - Review multiline pastes before sending them. Enable paste preview for single-line text too.
 - Long-press a word and drag either handle. Copy, Paste and Select all appear next to the selection. Tap outside or press Back/Escape to cancel without changing the clipboard.
@@ -72,9 +73,11 @@ SSH login currently uses a username and password. Public-key authentication is n
 
 - Open remote folders using full-width rows, breadcrumbs, or a manually entered path.
 - The sort icon next to search switches between name, modification time, and size, and controls hidden files. Use **+** to create a folder or file or refresh the listing. Changing the AI model does not reset your current directory.
-- Create files and folders, rename items, preview supported files, and delete files or empty folders.
+- Create files and folders, rename items, and delete files or empty folders.
 - Select several items for supported batch operations. Delete confirmation includes the target paths, and the result distinguishes successful and failed operations.
 - Inspect names, paths, extensions, size, permissions, and modification times through file information.
+
+In the local Preview, tapping a file opens download confirmation without reading its contents. Once saved, use **Open folder** to choose a compatible file manager for the local directory or **Open with** to choose an app for the file. Android can fall back to its document picker. Folders on the remote SSH server stay in Files, not in the phone’s file manager. Android 7 may start in the default directory.
 
 ### Find files
 
@@ -85,7 +88,8 @@ Search does not follow directory symlinks. It stops at 5,000 results, 10,000 sca
 ### Upload and download
 
 - Choose one or more local files and upload them with background work. Each batch records its destination and connection profile so changing folders does not silently redirect the upload.
-- Review destination conflicts before replacing files. The upload flow retains selected sources for background work and retries when available.
+- If an upload name already exists, **Keep both** suggests an unused numbered copy by default. Choose **Replace** on a regular file and confirm **Replace and upload** to replace that exact name. A retry requires a new review. Folders and symbolic links cannot be replaced.
+- Uploads are staged in the destination folder and checked for size before publication. Some servers or filesystems may not support the required rename or hard link. A lost connection can leave a hidden partial file. Changes with identical file metadata may go undetected; avoid concurrent edits. Keep a backup of important files.
 - Follow upload progress and results in notifications or transfer history. History records each file's destination, byte count, state, and error.
 - Cancel a batch or retry unfinished files while retaining successful entries. If source access is unavailable, the app offers reselection.
 - Open a batch from its notification after normal app unlock, or navigate to its destination with the original profile.
@@ -95,15 +99,38 @@ Folder downloads are not supported. Downloads require the app process to stay al
 
 ## Hermes chat
 
+In the local Preview, the waiting notification changes to the result after the last queued reply, unless you are reading that chat. Android notification settings control alerts.
+
 ### Chat mode
 
 Use **⋮ → Server & Web** (default) for infrastructure, networking and building or deploying websites. Choose **General** for other topics. The same choice is available in Chat settings and applies to the next request across chats. It changes model instructions, not the provider or the current conversation. It is not a hard content filter. Start a new chat to avoid sending earlier conversation context. Command confirmation applies in both modes.
 
 ### Attachments and replies
 
-Tap **+** in the composer to choose **Photo**, **Text file** or **Chat commands**. Select one attachment, tap its card to review it and check the destination. Removing the attachment keeps your draft. Tap **Send** to share it with the selected AI endpoint.
+Tap the connection name at the top of the conversation to switch between **Provider** and **Hermes Agent**. Saved connections can be selected without repeating setup. Each agent connection and the direct Provider mode restore separate histories, including the last selected chat. Direct providers share a history. Tap the model name in the composer or use `/model` to change models. The connection menu also contains **Manage SSH agents**.
 
-- **Photo** accepts an image up to 25 MB. Hermes sends a JPEG with a longest side of up to 1600 pixels. Use an endpoint and model that accept images. To ask the model to inspect the pixels again later, attach the image again.
+The model picker keeps reasoning and approvals together. **Review** leaves the decision to you when Hermes requests approval. **Auto-deny** rejects new structured approval requests with a request ID and generation on compatible Hermes runs. It does not change server permissions or block tools already allowed by the server. Photos, older gateways and recovered runs may require server-side review.
+
+### Direct Provider checks (Preview)
+
+Verify the server key in Terminal first. In Provider chat, try “Check CPU and RAM now” with a model that supports tools. The phone uses a separate, short-lived SSH connection. No server agent is required. A check cannot enroll a key, edit files, restart services or run a model-supplied command.
+
+- **Supervised** (default): review the SSH account, server, recipient and data. Tap **Show command** for the exact fixed command. **Allow once** applies to this check only. **Deny**, Stop or a two-minute timeout ends the request without submitting that check's result.
+- **Auto Read**: choose it on the active model only if you trust this endpoint with the listed metrics. Only new checks while viewing this chat can run automatically. Changing the conversation, profile, provider or model clears this temporary choice. Proposals received off-screen still need a tap.
+- **Chat Only** (previously Copy only): no tools or run buttons. Choose it if a provider rejects tools, then send again manually.
+
+Leaving the chat tab does not revoke a check you already approved. To let it finish when switching apps, select **SSH and notifications → When switching apps → Stay connected**. **Disconnect automatically** stops an active SSH check when the app goes into the background. A new check proposed off-screen still waits for your decision. Changing the target profile or provider stops the result from being submitted to a different destination.
+
+One Linux health check and one Docker count are allowed per turn, including parallel requests. Each round with results is a new, potentially billable request. Photo and PDF turns omit these tools. The model may answer without requesting a check. Suggested shell snippets have a separate manual review; Auto Read never authorizes them.
+
+For a suggested command, tap **Run on server**. Check the command and destination first. Leave **Analyze with AI right away** off for local output, or select it and confirm **Run & analyze** to send the command and output to the displayed Provider once. You do not need to type another message. Do not enable this for secrets. The analysis turn has no SSH tools. **Open in terminal** is separate and does not capture output for AI.
+
+Each generation uses a fresh connection after an idle gap. When a connection fails before any message body is written, chat waits for a network and retries DNS, socket, and connect timeout failures up to nine times. Stop cancels the wait. After sending, a lost response never triggers an automatic repeat of a generation. If an approved check finished before the connection dropped, the app can show the local readings. **Analyze output** sends saved results to the displayed Provider after confirmation without repeating SSH. This can cost another generation. Hermes Agent can fetch the status of an existing task by ID.
+
+Tap **+** in the composer to choose **Photo**, **Files** (or **Text file**) or **Chat commands**. In the local Preview, select multiple photos or multiple documents at once. Up to four attachments fit in a draft. Tap a thumbnail to review it or × to remove it. Removing the attachment keeps your draft. Tap **Send** to share it with the selected AI endpoint.
+
+- **Photo** accepts up to 25 MB per image and 8 MB combined after encoding. Hermes sends a JPEG with a longest side of up to 1600 pixels. Use an endpoint and model that accept images. To ask the model to inspect the pixels again later, attach the image again.
+- **PDF** in Provider mode sends the original file, including embedded metadata, only on that turn. Use a PDF-capable model on OpenAI, Claude, OpenRouter (native processing) or a compatible custom endpoint. Up to 2 MB per PDF; photos and PDFs share the 8 MB encoded limit. To retry, attach the PDF again. This is not an SFTP upload.
 - **Text file** reads up to 512 KB of nonempty UTF-8 text, including `.md` and `.txt`. The file name and text become part of the message and encrypted chat history. The model's context limit may be smaller. Check for private data before sending.
 - **Reply** beside a message adds a quote. Tap the quote to jump back or remove it to keep just your draft. The request can include up to 4,000 characters from the selected message even when it is outside the ten most recent messages.
 - New answers appear progressively after the provider responds. Copy and command controls appear when the answer is complete. Saved answers open immediately.
@@ -128,7 +155,7 @@ Tap the chat title or the controls icon in the empty composer, use `/model`, or 
 
 - Tap a suggested question to edit it first. Use the history icon to filter saved conversations by title, the compose icon to start a new chat, and the overflow menu to open chat settings or clear the conversation. Clearing (including `/clear`) and deleting a session both require confirmation.
 - Read replies with headings, lists, tables, inline code, and fenced code blocks. Code blocks preserve indentation, scroll horizontally, and have a code-copy action.
-- In a text preview, **Ask Hermes** attaches its contents to a draft. Check the destination, edit the question or remove the attachment before sending. After sending, these contents are part of the conversation.
+- In the local Preview, choose **Files → ⋮ → Ask AI** to prepare a draft with metadata and, for eligible text files, a short excerpt. Check the destination, edit the question or remove the attachment before sending. After sending, these contents are part of the conversation.
 - Review a suggested shell command before running it on the configured server or opening it in the interactive terminal. The app shows the target and requires confirmation. With a device tab selected, the command opens in an editable draft. Review each line before inserting it. Multiline pastes may execute immediately. Server commands require SSH and never fall back to the phone.
 - Set chat text size from **12 to 22 sp**, show message timestamps, choose whether Enter sends, select an answer style, or add up to 2,000 characters of response instructions.
 
@@ -145,7 +172,7 @@ Tap the chat title or the controls icon in the empty composer, use `/model`, or 
 | `/clear` | Clear the active chat. `/reset` is an alias. |
 | `/help` | Show command help. `/start` is an alias. |
 
-Reasoning effort defaults to **unset**. The app sends a provider-specific field only for recognized model families: `reasoning_effort` for OpenAI and Gemini, `reasoning.effort` for OpenRouter, and `output_config.effort` for Claude. It omits effort for unknown models and custom endpoints, including custom routers whose forwarding behavior is not established. Saving High does not force an unsupported model to use it; individual model/API restrictions can still reject a request. Effort is separate from the concise/step-by-step/detailed answer-style setting.
+Reasoning effort defaults to **unset**. The app sends a provider-specific field only for recognized model families: `reasoning_effort` for OpenAI and Gemini, `reasoning.effort` for OpenRouter, and `output_config.effort` for Claude. OpenAI-compatible custom endpoints receive `reasoning_effort` for recognized GPT and o-series IDs, including prefixed model names. The Reasoning row stays available while browsing providers. Its value is a preference for compatible models, not a guarantee. Gemini IDs with and without `models/` are recognized. OpenRouter can also advertise support and available levels in the current model catalog. The app omits the field when support is unknown or the selected level is not available. Hermes Agent has a separate preference and receives `model_options.reasoning_effort` on Runs and Chat Completions. `/effort xhigh` and `/effort max` are available in Hermes Agent. A gateway or model can ignore or reject unsupported values. Effort is separate from the concise/step-by-step/detailed answer-style setting.
 
 The app sends the current message with up to ten eligible preceding messages. A saved conversation can contain more history than the context included in each request. Reply quality and any tools offered by a server-side agent depend on that backend.
 

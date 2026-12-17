@@ -5,13 +5,36 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.DocumentsContract
+import android.webkit.MimeTypeMap
 import java.io.OutputStream
+
+data class DownloadedDocument(val uri: Uri, val name: String, val mime: String, val folderUri: Uri)
+
+internal fun downloadMime(name: String): String {
+    val extension = name.substringAfterLast('.', "").lowercase()
+    return when (extension) {
+        "txt", "log", "ini", "conf" -> "text/plain"
+        "md", "markdown" -> "text/markdown"
+        "json" -> "application/json"
+        "pdf" -> "application/pdf"
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "gif" -> "image/gif"
+        "webp" -> "image/webp"
+        "apk" -> "application/vnd.android.package-archive"
+        else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "application/octet-stream"
+    }
+}
 
 /** Writes only newly created documents; a failed transfer removes its partial document. */
 class DownloadDestination(private val resolver: ContentResolver, private val tree: Uri) {
-    suspend fun save(name: String, transfer: suspend (OutputStream) -> Unit): String {
-        val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+    suspend fun save(name: String, transfer: suspend (OutputStream) -> Unit): DownloadedDocument {
+        require(tree.scheme == ContentResolver.SCHEME_CONTENT && !tree.authority.isNullOrBlank())
+        val folderId = DocumentsContract.getTreeDocumentId(tree)
+        // Keep the tree grant private. The file manager only needs the chosen directory's document URI.
+        val folderUri = DocumentsContract.buildDocumentUri(requireNotNull(tree.authority), folderId)
+        val parent = DocumentsContract.buildDocumentUriUsingTree(tree, folderId)
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, folderId)
         val names = mutableSetOf<String>()
         val projection = arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
         val cursor = (if (Build.VERSION.SDK_INT >= 26) {
@@ -25,12 +48,21 @@ class DownloadDestination(private val resolver: ContentResolver, private val tre
         val safeName = name.substringAfterLast('/').substringAfterLast('\\').filterNot { it == '\u0000' }
         require(safeName.isNotBlank() && safeName != "." && safeName != "..") { "Nama file tidak valid" }
         val requestedName = availableName(safeName, names)
-        val document = DocumentsContract.createDocument(resolver, parent, "application/octet-stream", requestedName)
+        val mime = downloadMime(requestedName)
+        val document = DocumentsContract.createDocument(resolver, parent, mime, requestedName)
             ?: error("Tidak dapat membuat file di folder tujuan")
         try {
             val output = resolver.openOutputStream(document, "w") ?: error("Tidak dapat membuka file tujuan")
             output.use { transfer(it) }
-            return requestedName
+            // A provider can rename the document. Never guess its URI from the requested name.
+            val actualName = runCatching {
+                resolver.query(document, projection, null, null, null)?.use {
+                    if (it.moveToFirst()) it.getString(0)?.takeIf(String::isNotBlank) else null
+                }
+            }.getOrNull() ?: requestedName
+            val providerType = runCatching { resolver.getType(document) }.getOrNull()
+                ?.takeIf { it.contains('/') && it != "application/octet-stream" && '*' !in it }
+            return DownloadedDocument(document, actualName, providerType ?: mime, folderUri)
         } catch (failure: Throwable) {
             runCatching { DocumentsContract.deleteDocument(resolver, document) }
             throw failure

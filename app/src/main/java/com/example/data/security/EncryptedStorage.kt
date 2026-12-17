@@ -1,11 +1,16 @@
 package com.example.data.security
 
+import com.example.data.agent.*
 import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.example.data.hermes.ChatMessage
+import com.example.data.hermes.ChatHistoryItem
+import com.example.data.hermes.belongsTo
+import com.example.data.hermes.historyAgent
+import com.example.data.hermes.historyItem
 import com.example.data.hermes.HermesChatSession
 import com.example.data.model.ConnectionProfile
 import com.example.data.model.HostMascot
@@ -15,6 +20,7 @@ import com.example.data.model.ServiceLink
 import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer
+import kotlinx.coroutines.ensureActive
 import java.security.KeyStore
 import java.util.UUID
 import javax.crypto.Cipher
@@ -28,6 +34,7 @@ class EncryptedStorage(context: Context) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     companion object {
+        private val chatLock = Any()
         private const val PREFS_NAME = "homeserver_encrypted_vault"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "homeserver_aes_master_key"
@@ -204,6 +211,7 @@ class EncryptedStorage(context: Context) {
     }
 
     fun saveProfile(profile: ConnectionProfile) {
+        if (!profile.config.isSshConfigured) AgentKind.entries.forEach { clearAgent(profile.id, it) }
         prefs.edit()
             .putString("${PREFIX_PROFILE}${profile.id}_name", profile.name)
             .putString("${PREFIX_PROFILE}${profile.id}_mascot", profile.mascot.id)
@@ -223,7 +231,59 @@ class EncryptedStorage(context: Context) {
         prefs.edit().putString(KEY_PROFILE_IDS, ids.joinToString(",")).apply()
     }
 
+    // Separate encrypted record per service. Never exported as part of the profile backup.
+    internal fun saveAgent(profile: String, config: ServerConfig, agent: AgentConnection) {
+        check(profile == getActiveProfileId())
+        val kind = agent.target.kind.name
+        val payload = JSONObject().put("identity", agentIdentity(profile, config)).put("kind", kind)
+            .put("id", agent.id).put("port", agent.target.port).put("secret", agent.secret).put("model", agent.model)
+            .put("chosen_model", agent.selection?.id).put("chosen_provider", agent.selection?.provider)
+            .put("skills", JSONArray().apply { agent.skills.forEach { put(JSONObject().put("name", it.name).put("description", it.description)) } })
+        prefs.edit().putString("agent_${profile}_$kind", encrypt(payload.toString()))
+            .putString("agent_${profile}_active", kind).apply()
+    }
+
+    internal fun loadAgent(profile: String, config: ServerConfig, kind: AgentKind? = null): AgentConnection? {
+        if (profile != getActiveProfileId() || !config.isSshConfigured) return null
+        val name = kind?.name ?: prefs.getString("agent_${profile}_active", null) ?: return null
+        if (name == AgentKind.CODE.name) return null // Dormant preview integration. Keep encrypted records for profile cleanup.
+        val raw = prefs.getString("agent_${profile}_$name", null) ?: return null
+        return runCatching {
+            val payload = JSONObject(decrypt(raw))
+            if (payload.getString("identity") != agentIdentity(profile, config) || payload.getString("kind") != name) return null
+            AgentConnection(AgentTarget(AgentKind.valueOf(name), payload.getInt("port")), payload.getString("secret"),
+                payload.getString("model"), parseSkills(payload.getJSONArray("skills").toString()), payload.getString("id"),
+                payload.optString("chosen_model").takeIf { name == AgentKind.HERMES.name && it.isNotBlank() }?.let {
+                    com.example.data.agent.AgentModel(it, payload.optString("chosen_provider"))
+                })
+        }.getOrNull()
+    }
+
+    internal fun hasAgentRecord(profile: String, kind: AgentKind) =
+        profile == getActiveProfileId() && kind != AgentKind.CODE && prefs.contains("agent_${profile}_${kind.name}")
+
+    internal fun activateSavedAgent(profile: String, saved: AgentConnection): Boolean {
+        val kind = saved.target.kind
+        if (!hasAgentRecord(profile, kind)) return false
+        prefs.edit().putString("agent_${profile}_active", kind.name).apply()
+        return true
+    }
+
+    internal fun clearAgent(profile: String, forget: AgentKind? = null) {
+        val edit = prefs.edit()
+        if (forget != null) {
+            val key = "agent_${profile}_${forget.name}"
+            prefs.getString(key, null)?.let { raw ->
+                runCatching { JSONObject(decrypt(raw)).getString("id") }.getOrNull()?.let { edit.remove("draft_folder_$it") }
+            }
+            edit.remove(key)
+        }
+        if (forget == null || prefs.getString("agent_${profile}_active", null) == forget.name) edit.remove("agent_${profile}_active")
+        edit.apply()
+    }
+
     fun deleteProfile(profileId: String) {
+        AgentKind.entries.forEach { clearAgent(profileId, it) }
         val currentProfiles = loadProfiles().filter { it.id != profileId }
         saveProfileIds(currentProfiles.map { it.id })
         if (getActiveProfileId() == profileId && currentProfiles.isNotEmpty()) {
@@ -319,8 +379,12 @@ class EncryptedStorage(context: Context) {
         return prefs.getString(KEY_ACTIVE_CHAT_SESSION_ID, null)
     }
 
-    fun setActiveChatSessionId(sessionId: String) {
-        prefs.edit().putString(KEY_ACTIVE_CHAT_SESSION_ID, sessionId).apply()
+    private fun selectionKey(agentId: String?) = if (agentId == null) "chat_direct_selection" else
+        "chat_agent_selection_" + UUID.nameUUIDFromBytes(agentId.toByteArray())
+
+    fun setActiveChatSessionId(sessionId: String, agentId: String? = null) {
+        prefs.edit().putString(KEY_ACTIVE_CHAT_SESSION_ID, sessionId)
+            .putString(selectionKey(agentId), sessionId).apply()
     }
 
     fun getChatSessionIds(): List<String> {
@@ -328,14 +392,54 @@ class EncryptedStorage(context: Context) {
         return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
     }
 
-    fun saveChatSession(session: HermesChatSession) {
-        if (session.conversationMessages().isEmpty()) return
+    // A blank conversation has no history entry. Retain only its optional encrypted folder.
+    internal fun draftWorkspace(agentId: String): ChatWorkspace? = runCatching {
+        val raw = prefs.getString("draft_folder_$agentId", null) ?: return null
+        ChatWorkspace.parse(JSONObject(decrypt(raw)))?.takeIf { it.agentId == agentId }
+    }.getOrNull()
+
+    internal fun setDraftWorkspace(agentId: String, folder: ChatWorkspace?) {
+        require(folder == null || folder.agentId == agentId)
+        prefs.edit().putString("draft_folder_$agentId", folder?.let { encrypt(it.json().toString()) }).apply()
+    }
+
+    fun saveChatSession(session: HermesChatSession) = synchronized(chatLock) { writeSession(session, select = true) }
+
+    internal fun checkpointRun(id: String, prompt: ChatMessage, key: String): Boolean = synchronized(chatLock) {
+        val session = loadChatSession(id) ?: return@synchronized false
+        val last = session.messages.lastOrNull() ?: return@synchronized false
+        if (session.id != id || last.id != prompt.id || last.agentId == null || last.agentId != prompt.agentId ||
+            last.role != "user" || !runSegment.matches(key) || last.remoteId != null) return@synchronized false
+        writeSession(session.copy(messages = session.messages.dropLast(1) + last.copy(remoteId = key)), select = false)
+    }
+
+    // Append a queued turn only after its predecessor was saved in this exact conversation.
+    internal fun appendFollowUp(id: String, previous: ChatMessage, next: ChatMessage, folder: String?): Boolean = synchronized(chatLock) {
+        val session = loadChatSession(id) ?: return@synchronized false
+        val last = session.messages.lastOrNull() ?: return@synchronized false
+        if (session.id != id || last.id != previous.id || last.isError || last.role != "assistant" ||
+            last.agentId != next.agentId || next.role != "user" || session.workspace?.path != folder ||
+            session.messages.any { it.id == next.id }) return@synchronized false
+        writeSession(session.copy(updatedAt = System.currentTimeMillis(), messages = session.messages + next), select = false)
+    }
+
+    // Only the pending tail can accept a result. Never recreate deleted chats or steal selection.
+    internal fun finishReply(id: String, prompt: ChatMessage, answer: ChatMessage) = synchronized(chatLock) {
+        val session = loadChatSession(id) ?: return@synchronized false
+        if (session.id != id || session.messages.lastOrNull()?.id != prompt.id ||
+            session.messages.last().agentId != prompt.agentId || answer.agentId != prompt.agentId) return@synchronized false
+        writeSession(session.copy(updatedAt = System.currentTimeMillis(), messages = session.messages + answer), select = false)
+    }
+
+    private fun writeSession(session: HermesChatSession, select: Boolean): Boolean {
+        if (session.conversationMessages().isEmpty()) return false
         try {
             val root = JSONObject().apply {
                 put("id", session.id)
                 put("title", session.title)
                 put("createdAt", session.createdAt)
                 put("updatedAt", session.updatedAt)
+                session.workspace?.let { put("workspace", it.json()) }
                 val msgArray = JSONArray()
                 session.messages.forEach { msg ->
                     val msgObj = JSONObject().apply {
@@ -346,7 +450,12 @@ class EncryptedStorage(context: Context) {
                         put("isError", msg.isError)
                         put("isServerOutput", msg.isServerOutput)
                         msg.replyToId?.let { put("replyToId", it) }
+                        if (msg.hasPdf) put("hasPdf", true)
                         if (msg.hasPhoto) put("hasPhoto", true)
+                        msg.agentId?.let { put("agentId", it) }
+                        msg.remoteId?.let { put("remoteId", it) }
+                        if (msg.activityCodes.isNotEmpty()) put("activities", JSONArray(msg.activityCodes.takeLast(32)))
+                        if (msg.questionAnswered) put("questionAnswered", true)
                         put("actionType", msg.actionType ?: "")
                         val actionsArr = JSONArray()
                         msg.interactiveActions.forEach { actionsArr.put(it) }
@@ -370,10 +479,17 @@ class EncryptedStorage(context: Context) {
             prefs.edit()
                 .putString("$PREFIX_HERMES_SESSION${session.id}", encrypt(jsonStr))
                 .putString(KEY_HERMES_SESSION_IDS, currentIds.joinToString(","))
-                .putString(KEY_ACTIVE_CHAT_SESSION_ID, session.id)
+                .apply {
+                    if (select) {
+                        putString(KEY_ACTIVE_CHAT_SESSION_ID, session.id)
+                        putString(selectionKey(session.historyAgent), session.id)
+                    }
+                }
                 .apply()
+            return true
         } catch (_: Exception) {
             android.util.Log.e("EncryptedStorage", "Gagal menyimpan sesi Hermes")
+            return false
         }
     }
 
@@ -401,7 +517,7 @@ class EncryptedStorage(context: Context) {
                 val actionType = m.optString("actionType", "").ifBlank { null }
                 messages.add(
                     ChatMessage(
-                        id = m.optString("id", UUID.randomUUID().toString()),
+                        id = m.optString("id").ifBlank { UUID.randomUUID().toString() },
                         role = m.optString("role", "user"),
                         content = m.optString("content", ""),
                         timestamp = m.optLong("timestamp", System.currentTimeMillis()),
@@ -410,7 +526,14 @@ class EncryptedStorage(context: Context) {
                         actionType = actionType,
                         isServerOutput = m.optBoolean("isServerOutput", false),
                         replyToId = m.optString("replyToId", "").ifBlank { null },
-                        hasPhoto = m.optBoolean("hasPhoto", false)
+                        hasPdf = m.optBoolean("hasPdf", false),
+                        hasPhoto = m.optBoolean("hasPhoto", false),
+                        agentId = m.optString("agentId").ifEmpty { null },
+                        remoteId = m.optString("remoteId").ifEmpty { null },
+                        activityCodes = m.optJSONArray("activities")?.let { steps ->
+                            (0 until minOf(32, steps.length())).mapNotNull { RunStep.restore(steps.optString(it))?.archive() }
+                        }.orEmpty(),
+                        questionAnswered = m.optBoolean("questionAnswered")
                     )
                 )
             }
@@ -419,7 +542,8 @@ class EncryptedStorage(context: Context) {
                 title = title,
                 createdAt = createdAt,
                 updatedAt = updatedAt,
-                messages = messages
+                messages = messages,
+                workspace = ChatWorkspace.parse(root.optJSONObject("workspace"))
             )
             // Migrating a record while browsing history must not select it or reorder the index.
             if (stored.trimStart().startsWith("{")) {
@@ -435,6 +559,33 @@ class EncryptedStorage(context: Context) {
         }
     }
 
+    internal fun chatFor(id: String, agentId: String?): HermesChatSession? = loadChatSession(id)?.takeIf {
+        it.id == id && it.belongsTo(agentId) && it.conversationMessages().isNotEmpty()
+    }
+
+    // The index already keeps the most recently updated ID first. Legacy selections
+    // are hints only: verify ownership from the encrypted transcript before use.
+    internal fun currentChat(agentId: String?): HermesChatSession {
+        val scoped = prefs.getString(selectionKey(agentId), null)
+        val preferred = scoped ?: getActiveChatSessionId()
+        if (preferred == "" && (scoped != null || agentId == null)) return HermesChatSession()
+        if (!preferred.isNullOrEmpty()) chatFor(preferred, agentId)?.let { return it }
+        for (id in getChatSessionIds()) {
+            if (id != preferred) chatFor(id, agentId)?.let { return it }
+        }
+        return HermesChatSession()
+    }
+
+    internal suspend fun historyFor(agentId: String?): List<ChatHistoryItem> {
+        val entries = mutableListOf<ChatHistoryItem>()
+        val context = kotlinx.coroutines.currentCoroutineContext()
+        for (id in getChatSessionIds()) {
+            context.ensureActive()
+            chatFor(id, agentId)?.let { entries.add(it.historyItem()) }
+        }
+        return entries
+    }
+
     fun loadChatSessions(): List<HermesChatSession> {
         val ids = getChatSessionIds()
         val list = mutableListOf<HermesChatSession>()
@@ -444,7 +595,7 @@ class EncryptedStorage(context: Context) {
         return list.sortedByDescending { it.updatedAt }
     }
 
-    fun deleteChatSession(sessionId: String) {
+    fun deleteChatSession(sessionId: String) = synchronized(chatLock) {
         val currentIds = getChatSessionIds().toMutableList()
         currentIds.remove(sessionId)
         val editor = prefs.edit()
@@ -662,6 +813,9 @@ class EncryptedStorage(context: Context) {
                 return Result.failure(IllegalArgumentException("Format backup tidak valid: profil kosong"))
             }
 
+            // An imported profile must never inherit a prior service authorization, even with the same ID.
+            val agentKeys = prefs.all.keys.filter { it.startsWith("agent_") || it.startsWith("draft_folder_") }
+            prefs.edit().apply { agentKeys.forEach { remove(it) } }.apply()
             // Save to Encrypted Keystore
             for (p in importedProfiles) {
                 saveProfile(p)

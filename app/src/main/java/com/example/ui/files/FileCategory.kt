@@ -10,7 +10,7 @@ import com.example.data.sftp.RemoteFileItem
 import com.example.ui.i18n.tr
 
 // Visual classification only. Preview and download permissions still use the original file checks.
-internal enum class FileCategory(@DrawableRes val art: Int, val idLabel: String, val enLabel: String, val suffixes: String = "") {
+internal enum class FileCategory(@param:DrawableRes val art: Int, val idLabel: String, val enLabel: String, val suffixes: String = "") {
     FOLDER(R.drawable.pal_folder_mini, "Folder", "Folder"),
     LINK(R.drawable.file_link, "Tautan simbolis", "Symbolic link"),
     PHOTO(R.drawable.pal_photo, "Gambar", "Image", "jpg jpeg png gif webp avif bmp ico svg tif tiff heic heif raw dng"),
@@ -30,19 +30,26 @@ internal enum class FileCategory(@DrawableRes val art: Int, val idLabel: String,
     OTHER(R.drawable.file_other, "File lain", "Other file");
 
     companion object {
+        private val configNames = setOf("caddyfile", "nginx.conf", "crontab", "config")
+        private val scriptNames = setOf(".bashrc", ".zshrc", ".profile")
+        private val documentNames = setOf("readme", "license", "changelog", "authors")
         private val extensions = entries.filter { it.suffixes.isNotEmpty() }
             .flatMap { category -> category.suffixes.split(' ').map { it to category } }.toMap()
 
         fun of(item: RemoteFileItem): FileCategory {
             if (item.permissions.startsWith('l')) return LINK
             if (item.isDirectory) return FOLDER
-            val name = item.name.lowercase()
+            return forName(item.name, item.extension)
+        }
+
+        fun forName(fileName: String, extension: String = fileName.substringAfterLast('.', "")): FileCategory {
+            val name = fileName.lowercase()
             return when {
                 name == "dockerfile" || name.startsWith("dockerfile.") || name == "makefile" -> CODE
-                name in setOf("caddyfile", "nginx.conf", "crontab", "config") || name.startsWith(".env.") -> CONFIG
-                name in setOf(".bashrc", ".zshrc", ".profile") -> SCRIPT
-                name in setOf("readme", "license", "changelog", "authors") -> DOCUMENT
-                else -> extensions[item.extension.lowercase()] ?: OTHER
+                name in configNames || name.startsWith(".env.") -> CONFIG
+                name in scriptNames -> SCRIPT
+                name in documentNames -> DOCUMENT
+                else -> extensions[extension.lowercase()] ?: OTHER
             }
         }
     }

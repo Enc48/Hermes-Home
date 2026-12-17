@@ -17,20 +17,22 @@ enum class UploadState { QUEUED, UPLOADING, SUCCEEDED, FAILED, CANCELLED }
 
 data class UploadEntry(
     val uri: String, val name: String, val destination: String, val size: Long = -1,
-    val state: UploadState = UploadState.QUEUED, val bytes: Long = 0, val error: String = ""
+    val state: UploadState = UploadState.QUEUED, val bytes: Long = 0, val error: String = "",
+    val verifiedAt: Long = 0, val sourceName: String = name, val replaceVersion: String? = null
 )
 
 data class UploadBatch(
     val id: String, val workId: String, val profileId: String, val profileName: String,
     val createdAt: Long = System.currentTimeMillis(), val entries: List<UploadEntry>,
-    val host: String = "", val port: Int = 22, val user: String = ""
+    val host: String = "", val port: Int = 22, val user: String = "",
+    val resultPending: Boolean = entries.any { it.state == UploadState.QUEUED || it.state == UploadState.UPLOADING }
 ) {
     val active get() = entries.any { it.state == UploadState.QUEUED || it.state == UploadState.UPLOADING }
     val succeeded get() = entries.count { it.state == UploadState.SUCCEEDED }
     val failed get() = entries.count { it.state == UploadState.FAILED }
     val cancelled get() = entries.count { it.state == UploadState.CANCELLED }
     val completedBytes get() = entries.filter { it.state == UploadState.SUCCEEDED }.sumOf { it.bytes }
-    val retryable get() = entries.filter { it.state == UploadState.FAILED || it.state == UploadState.CANCELLED }
+    val retryable get() = entries.filter { it.state == UploadState.FAILED }
 }
 
 internal object TransferCodec {
@@ -38,10 +40,14 @@ internal object TransferCodec {
         batches.forEach { batch -> put(JSONObject().apply {
             put("id", batch.id); put("workId", batch.workId); put("profileId", batch.profileId)
             put("profileName", batch.profileName); put("createdAt", batch.createdAt)
+            put("resultPending", batch.resultPending)
             put("host", batch.host); put("port", batch.port); put("user", batch.user)
             put("entries", JSONArray().apply { batch.entries.forEach { entry -> put(JSONObject().apply {
                 put("uri", entry.uri); put("name", entry.name); put("destination", entry.destination)
                 put("size", entry.size); put("state", entry.state.name); put("bytes", entry.bytes); put("error", entry.error)
+                put("verifiedAt", entry.verifiedAt)
+                if (entry.sourceName != entry.name) put("sourceName", entry.sourceName)
+                entry.replaceVersion?.let { put("replaceVersion", it) }
             }) } })
         }) }
     }.toString()
@@ -57,14 +63,19 @@ internal object TransferCodec {
                     batch.getString("profileName"), batch.getLong("createdAt"), (0 until entries.length()).map { i ->
                         val entry = entries.getJSONObject(i)
                         UploadEntry(entry.getString("uri"), entry.getString("name"), entry.getString("destination"),
-                            entry.optLong("size", -1), UploadState.valueOf(entry.getString("state")), entry.optLong("bytes"), entry.optString("error"))
-                    }, batch.optString("host"), batch.optInt("port", 22), batch.optString("user"))
+                            entry.optLong("size", -1), UploadState.valueOf(entry.getString("state")), entry.optLong("bytes"), entry.optString("error"), entry.optLong("verifiedAt"),
+                            entry.optString("sourceName", entry.getString("name")), entry.optString("replaceVersion").takeIf { it.isNotEmpty() })
+                    }, batch.optString("host"), batch.optInt("port", 22), batch.optString("user")).let { decoded ->
+                    // Older completed history has already been reported. Preserve pending legacy jobs only.
+                    decoded.copy(resultPending = batch.optBoolean("resultPending", decoded.active))
+                }
             }
         }.getOrDefault(emptyList())
     }
 }
 
 class TransferStore(context: Context) : AutoCloseable {
+    private val app = context.applicationContext
     private val uploadSources = java.io.File(context.applicationContext.filesDir, "upload_sources").canonicalFile
     private val prefs = context.applicationContext.getSharedPreferences("hermes_transfer_history", Context.MODE_PRIVATE)
     private val vault = EncryptedStorage(context.applicationContext)
@@ -83,16 +94,28 @@ class TransferStore(context: Context) : AutoCloseable {
         batch.copy(entries = batch.entries.mapIndexed { i, entry -> if (i == index) transform(entry) else entry })
     }
     fun cancelRemaining(id: String) = update(id, ::cancelUnfinished)
+    internal fun publishResults(finishedWorkIds: Set<String>) {
+        synchronized(lock) {
+            val pending = read().filter { !it.active && it.resultPending && it.workId in finishedWorkIds }
+            if (pending.isEmpty()) return
+            val published = pending.asReversed().mapNotNull { batch ->
+                runCatching { TransferNotifications.finished(app, batch) }.getOrNull()?.let { batch.id }
+            }.toSet()
+            if (published.isNotEmpty()) edit { list -> list.map { if (it.id in published) it.copy(resultPending = false) else it } }
+        }
+    }
     fun clearFinished() {
         synchronized(lock) {
             val finished = read().filterNot(UploadBatch::active)
             edit { it.filter(UploadBatch::active) }
+            TransferNotifications.dismissResults(app, finished.map { it.id }.toSet())
             finished.flatMap { it.entries }.forEach(::deleteStagedSource)
         }
     }
     fun remove(id: String) {
         val batch = find(id) ?: return
         edit { it.filterNot { current -> current.id == id } }
+        TransferNotifications.dismissResults(app, setOf(id))
         batch.entries.forEach(::deleteStagedSource)
     }
     fun finishInterrupted(id: String, cancelled: Boolean, message: String) = update(id) { finishInterrupted(it, cancelled, message) }

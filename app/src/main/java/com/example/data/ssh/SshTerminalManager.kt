@@ -14,23 +14,28 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SshTerminalManager(
     externalScope: CoroutineScope? = null,
+    private val onUnexpectedLoss: () -> Unit = {},
+    private val terminalText: (String, String) -> String = { id, _ -> id },
     private val onConnectionRequested: () -> Unit = {}
 ) {
     private val coroutineScope = externalScope ?: CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
 
+    internal val network = SshNetwork()
     private val _sessions = MutableStateFlow<List<SshTerminalSession>>(emptyList())
     val sessions: StateFlow<List<SshTerminalSession>> = _sessions.asStateFlow()
 
     private val _activeSessionIndex = MutableStateFlow(0)
     val activeSessionIndex: StateFlow<Int> = _activeSessionIndex.asStateFlow()
 
-    private val _activeSession = MutableStateFlow<SshTerminalSession>(
-        SshTerminalSession(initialTitle = "bash 1", coroutineScope = coroutineScope, onConnectionRequested = onConnectionRequested)
-    )
+    private fun newSession(title: String) = SshTerminalSession(initialTitle = title, coroutineScope = coroutineScope,
+        onConnectionRequested = onConnectionRequested, onUnexpectedLoss = onUnexpectedLoss, terminalText = terminalText).also { it.network = network }
+
+    private val _activeSession = MutableStateFlow(newSession("bash 1"))
     val activeSession: StateFlow<SshTerminalSession> = _activeSession.asStateFlow()
 
     init {
@@ -56,7 +61,7 @@ class SshTerminalManager(
         if (currentList.isEmpty()) _activeSession.value.destroy()
         val sessionNum = currentList.size + 1
         val newTitle = title ?: "bash $sessionNum"
-        val newSession = SshTerminalSession(initialTitle = newTitle, coroutineScope = coroutineScope, onConnectionRequested = onConnectionRequested)
+        val newSession = newSession(newTitle)
         
         val updated = currentList + newSession
         _sessions.value = updated
@@ -85,7 +90,7 @@ class SshTerminalManager(
             closingSession.destroy()
 
             if (list.size == 1) {
-                val fresh = SshTerminalSession(initialTitle = "Terminal", coroutineScope = coroutineScope)
+                val fresh = newSession("Terminal")
                 _sessions.value = emptyList()
                 _activeSessionIndex.value = 0
                 _activeSession.value = fresh
@@ -115,11 +120,19 @@ class SshTerminalManager(
         _activeSession.value.disconnect()
     }
 
-    fun disconnectAll() {
-        _sessions.value.forEach { tab ->
-            val state = tab.connectionState.value
-            if (state is TerminalConnectionState.Connected || state is TerminalConnectionState.Connecting) tab.disconnect()
-        }
+    internal fun disconnectRemoteSessions(reason: SshStop = SshStop.MANUAL) {
+        _sessions.value.forEach { it.disconnectIfRemote(reason) }
+    }
+
+    internal fun selectRunningTerminal() {
+        val tabs = _sessions.value
+        val active = _activeSession.value
+        val running = tabs.filter { it.isRunning }
+        val target = running.firstOrNull { it === active && !it.isLocal }
+            ?: running.firstOrNull { !it.isLocal }
+            ?: running.firstOrNull { it === active }
+            ?: running.firstOrNull() ?: return
+        selectSession(tabs.indexOf(target))
     }
 
     fun onHostConnectionRequested() { onConnectionRequested() }
@@ -162,8 +175,7 @@ class SshTerminalManager(
 
     /**
      * Executes a single command on the remote server via SSH ChannelExec
-     * and captures full stdout/stderr text output.
-     * Also writes into active session buffer for transparency.
+     * and captures a bounded excerpt of stdout/stderr, without replay or an interactive shell.
      */
     suspend fun executeCommand(config: ServerConfig, command: String): Result<String> = withContext(Dispatchers.IO) {
         val trimmedCmd = command.trim()
@@ -180,7 +192,7 @@ class SshTerminalManager(
 
         try {
             val jsch = JSch()
-            val trust = com.example.data.security.SshTrust.configure(jsch)
+            val trust = com.example.data.security.SshTrust.configure(jsch, coroutineContext[kotlinx.coroutines.Job])
             execSession = jsch.getSession(config.sshUser, config.sshHost, config.sshPort).apply {
                 setPassword(config.sshPassword)
                 userInfo = trust
@@ -198,36 +210,35 @@ class SshTerminalManager(
             val stdoutStream = execChannel.inputStream
             val stderrStream = execChannel.errStream
 
+            ensureActive()
             execChannel.connect(10000)
 
-            val output = StringBuilder()
+            val output = java.io.ByteArrayOutputStream()
             val buffer = ByteArray(2048)
-            val startTime = System.currentTimeMillis()
-
-            while (!execChannel.isClosed && System.currentTimeMillis() - startTime < 30000) {
-                while (stdoutStream.available() > 0) {
-                    val len = stdoutStream.read(buffer)
-                    if (len > 0) output.append(String(buffer, 0, len, Charsets.UTF_8))
+            val started = System.nanoTime()
+            val streams = listOf(stdoutStream, stderrStream)
+            val limit = 64 * 1024
+            var truncated = false
+            while (true) {
+                ensureActive()
+                if (System.nanoTime() - started >= 30_000_000_000L) throw java.io.IOException("Command timed out")
+                val closed = execChannel.isClosed
+                var read = false
+                for (stream in streams) {
+                    if (stream.available() <= 0) continue
+                    val count = stream.read(buffer)
+                    if (count <= 0) continue
+                    read = true
+                    val keep = minOf(count, limit - output.size())
+                    if (keep < count) truncated = true
+                    output.write(buffer, 0, keep)
                 }
-                while (stderrStream.available() > 0) {
-                    val len = stderrStream.read(buffer)
-                    if (len > 0) output.append(String(buffer, 0, len, Charsets.UTF_8))
+                if (!read) {
+                    if (closed) break
+                    kotlinx.coroutines.delay(80)
                 }
-                if (execChannel.isClosed) break
-                Thread.sleep(80)
             }
-
-            // Flush remaining data
-            while (stdoutStream.available() > 0) {
-                val len = stdoutStream.read(buffer)
-                if (len > 0) output.append(String(buffer, 0, len, Charsets.UTF_8))
-            }
-            while (stderrStream.available() > 0) {
-                val len = stderrStream.read(buffer)
-                if (len > 0) output.append(String(buffer, 0, len, Charsets.UTF_8))
-            }
-
-            val resultStr = output.toString().trim()
+            val resultStr = output.toString("UTF-8").trim() + if (truncated) "\n[…]" else ""
             val exitCode = execChannel.exitStatus
             val finalOutput = if (resultStr.isNotBlank()) {
                 resultStr
@@ -237,7 +248,10 @@ class SshTerminalManager(
                 "Exit code $exitCode"
             }
 
+            if (exitCode < 0) throw java.io.IOException("Missing SSH exit status")
             Result.success(finalOutput)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(Exception("Gagal eksekusi SSH di ${config.sshHost}: ${e.localizedMessage}"))
         } finally {

@@ -27,18 +27,27 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 @Composable
-internal fun DockerPanel(session: SshTerminalSession, refresh: Int) {
+internal fun DockerPanel(session: SshTerminalSession, refresh: Int, active: Boolean) {
     val owner = LocalLifecycleOwner.current
     var containers by remember { mutableStateOf<List<DockerContainer>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
+    var sampledAt by remember { mutableStateOf(0L) }
+    var handled by remember { mutableStateOf(refresh to retry) }
     // Independent of the Linux sample. Missing Docker or restricted permissions leave metrics intact.
-    LaunchedEffect(session, owner, refresh, retry) {
+    LaunchedEffect(session, owner, refresh, retry, active) {
+        if (!active) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            if (handled == (refresh to retry)) {
+                val age = System.currentTimeMillis() - sampledAt
+                delay(if (containers != null && age in 0L..30_000L) 30_000L - age else 250L)
+            }
+            handled = refresh to retry
             while (true) {
                 failed = false
                 try {
                     containers = session.containers()
+                    sampledAt = System.currentTimeMillis()
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (_: Exception) {
@@ -92,7 +101,7 @@ internal fun DockerOverview(containers: List<DockerContainer>?, failed: Boolean,
                     if (containers != null) Text(tr("$running aktif · ${total - running} tidak aktif",
                         "$running running · ${total - running} not running"), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
-                IconButton({ showAll = false }) { Icon(Icons.Default.Close, tr("Tutup", "Close")) }
+                IconButton({ showAll = false }) { Icon(Icons.Default.Close, tr("Tutup", "Close"), tint = com.example.ui.components.Coral) }
             }
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).testTag("docker_rows"),
                 overscrollEffect = null, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),

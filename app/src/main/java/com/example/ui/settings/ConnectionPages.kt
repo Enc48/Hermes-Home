@@ -1,5 +1,6 @@
 package com.example.ui.settings
 
+import com.example.R
 import com.example.ui.components.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -34,7 +35,7 @@ internal fun ProfileOptions(state: SettingsUiState, onSelect: (String) -> Unit, 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Pilih profil", "Choose profile"), Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
             TextButton(onAdd, Modifier.springPress().testTag("add_host")) {
-                Icon(Icons.Default.Add, null, Modifier.size(20.dp))
+                MiniArt(R.drawable.pal_plus, size = 24)
                 Text(tr("Tambah host", "Add host"))
             }
         }
@@ -75,7 +76,7 @@ internal fun ProfileMenu(canDelete: Boolean, onClear: () -> Unit, onDelete: () -
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton({ expanded = true }, Modifier.testTag("profile_options")) {
-            Icon(Icons.Default.MoreVert, tr("Kelola profil", "Manage profile"))
+            Icon(Icons.Default.MoreVert, tr("Kelola profil", "Manage profile"), tint = com.example.ui.components.Lilac)
         }
         AppMenu(expanded, { expanded = false }) {
             DropdownMenuItem({ Text(tr("Kosongkan isian koneksi", "Clear connection fields")) },
@@ -105,7 +106,7 @@ internal fun SecretField(value: String, change: (String) -> Unit, label: String,
                          tag: String, description: String) {
     FormField(value, change, label, Modifier.testTag(tag), type = KeyboardType.Password, hidden = !visible) {
         IconButton(onClick = toggle) {
-            Icon(if (visible) Icons.Default.Visibility else Icons.Default.VisibilityOff, description)
+            MiniArt(if (visible) R.drawable.pal_peek else R.drawable.pal_sleep, description)
         }
     }
 }

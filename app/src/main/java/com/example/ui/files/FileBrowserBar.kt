@@ -10,7 +10,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -43,13 +42,14 @@ internal fun FileBrowserBar(host: String?, path: String, query: String, sort: St
             if (host != null) Text("SFTP  ·  $host", color = colors.onSurfaceVariant, fontSize = 12.sp,
                 lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        IconButton(onHistory, Modifier.testTag("transfer_history_button")) {
-            Icon(Icons.Default.History, stringResource(R.string.transfer_history), tint = colors.onSurface)
+        IconButton(onHistory, Modifier.springPress().testTag("transfer_history_button")) {
+            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.pal_history),
+                stringResource(R.string.transfer_history), Modifier.size(34.dp))
         }
         if (host != null) Box {
             IconButton({ actions = true }, Modifier.springPress().testTag("files_actions")) {
                 Box(Modifier.size(36.dp).background(colors.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.Add, stringResource(R.string.files_actions), tint = colors.primary)
+                    MiniArt(R.drawable.pal_plus, stringResource(R.string.files_actions), 29)
                 }
             }
             AppMenu(actions, { actions = false }) {
@@ -60,7 +60,7 @@ internal fun FileBrowserBar(host: String?, path: String, query: String, sort: St
                         enabled = path.isNotBlank()) { actions = false; onFile() }
                 }
                 HorizontalDivider(Modifier.padding(horizontal = 14.dp))
-                DropdownMenuItem(text = { Text(tr("Muat ulang", "Refresh")) }, leadingIcon = { Icon(Icons.Default.Refresh, null, tint = Mint) },
+                DropdownMenuItem(text = { Text(tr("Muat ulang", "Refresh")) }, leadingIcon = { MiniArt(R.drawable.pal_refresh, size = 23) },
                     onClick = { actions = false; onReload() })
             }
         }
@@ -74,19 +74,19 @@ internal fun FileBrowserBar(host: String?, path: String, query: String, sort: St
             cursorBrush = SolidColor(colors.primary), decorationBox = { field ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(colors.surface, RoundedCornerShape(18.dp))
                     .padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Search, null, Modifier.size(21.dp), tint = colors.onSurfaceVariant)
+                    MiniArt(R.drawable.pal_search, size = 25)
                     Box(Modifier.weight(1f).padding(horizontal = 9.dp)) {
                         if (query.isEmpty()) Text(hint, color = colors.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         field()
                     }
                     if (query.isNotEmpty()) IconButton({ onQuery("") }) {
-                        Icon(Icons.Default.Close, tr("Hapus pencarian", "Clear search"), tint = colors.onSurfaceVariant)
+                        Icon(Icons.Default.Close, tr("Hapus pencarian", "Clear search"), tint = com.example.ui.components.Coral)
                     }
                 }
             })
         Box {
             IconButton({ sorting = true }, Modifier.testTag("files_sort")) {
-                Icon(Icons.AutoMirrored.Filled.Sort, stringResource(R.string.files_sort), tint = colors.primary)
+                MiniArt(R.drawable.pal_sort, stringResource(R.string.files_sort))
             }
             AppMenu(sorting, { sorting = false }) {
                 Text(tr("Urutkan berdasarkan", "Sort by"), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -106,7 +106,7 @@ internal fun FileBrowserBar(host: String?, path: String, query: String, sort: St
                 Row(Modifier.fillMaxWidth().toggleable(hidden, role = Role.Switch, onValueChange = { onHidden(); sorting = false })
                     .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(Icons.Default.Visibility, null, tint = Mint)
+                    MiniArt(R.drawable.pal_peek, size = 23)
                     Text(stringResource(R.string.hidden_files), Modifier.weight(1f))
                     FaceSwitch(hidden)
                 }

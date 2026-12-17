@@ -15,7 +15,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.AltRoute
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -36,12 +35,14 @@ import com.example.ui.i18n.tr
 import com.example.ui.theme.PrimaryBlue
 
 @Composable
-internal fun SettingsBar(section: String, profile: String, onBack: () -> Unit, onSave: () -> Unit, canSave: Boolean = true) {
+internal fun SettingsBar(section: String, profile: String, onBack: () -> Unit, onSave: () -> Unit, canSave: Boolean = true,
+                         action: @Composable () -> Unit = {}) {
     val root = section == "app"
     val editable = section in listOf("ssh", "provider", "connection", "add_host")
     val title = when (section) {
         "add_host" -> tr("Tambah host", "Add host")
         "terminal" -> "Terminal"
+        "usage" -> tr("Pemakaian AI", "AI usage")
         "chat" -> tr("Chat Hermes", "Hermes chat")
         "ssh" -> tr("Koneksi SSH", "SSH connection")
         "provider" -> tr("Provider & model", "Provider & model")
@@ -53,7 +54,7 @@ internal fun SettingsBar(section: String, profile: String, onBack: () -> Unit, o
     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = if (root) 20.dp else 4.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (!root) IconButton(onClick = onBack, modifier = Modifier.testTag("settings_back")) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Kembali", "Back"), tint = MaterialTheme.colorScheme.onSurface)
+            MiniArt(R.drawable.pal_back, tr("Kembali", "Back"))
         }
         Column(Modifier.weight(1f).padding(end = 6.dp)) {
             Text(title, fontSize = if (root) 27.sp else 19.sp, lineHeight = if (root) 34.sp else 24.sp,
@@ -67,6 +68,7 @@ internal fun SettingsBar(section: String, profile: String, onBack: () -> Unit, o
             if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        action()
         if (editable) Button(onClick = onSave, enabled = canSave, shape = RoundedCornerShape(12.dp),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), modifier = Modifier.springPress().testTag("settings_save_top")) {
             Text(tr("Simpan", "Save"), fontWeight = FontWeight.Bold)
@@ -83,12 +85,20 @@ internal fun SettingsRow(icon: ImageVector?, title: String, tag: String, summary
         Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).springPress().clickable(onClick = onClick).testTag(tag)
             .padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (icon != null) Icon(icon, null, tint = when {
+            val art = when (tag) {
+                "ssh_notification_access" -> R.drawable.pal_bell
+                "ssh_battery_access" -> R.drawable.pal_battery
+                "app_theme_picker" -> R.drawable.pal_paint
+                "app_language_picker" -> R.drawable.pal_world
+                "settings_chat" -> R.drawable.pal_headset
+                "settings_about" -> R.drawable.pal_shield
+                else -> null
+            }
+            if (tag == "settings_terminal") CompanionArt(Pal.Terminal, Modifier.size(28.dp), greet = false)
+            else if (art != null) MiniArt(art) else if (icon != null) Icon(icon, null, tint = when {
                 danger -> colors.error
-                tag == "app_theme_picker" -> Gold
-                tag in listOf("app_language_picker", "edit_profile_ssh", "app_license") -> Mint
-                tag in listOf("settings_chat", "edit_profile_provider", "app_notices") -> Lilac
-                tag == "settings_about" -> Coral
+                tag in listOf("edit_profile_ssh", "app_license") -> Mint
+                tag in listOf("edit_profile_provider", "app_notices") -> Lilac
                 else -> colors.primary
             }, modifier = Modifier.size(24.dp))
             Column(Modifier.weight(1f)) {
@@ -99,7 +109,7 @@ internal fun SettingsRow(icon: ImageVector?, title: String, tag: String, summary
             }
             if (!stackValue && value.isNotBlank()) Text(value, color = colors.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp,
                 modifier = Modifier.widthIn(max = 132.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (!danger) Icon(Icons.Default.ChevronRight, null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            if (!danger) Icon(Icons.Default.ChevronRight, null, tint = Lilac, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -139,7 +149,6 @@ internal fun ChoiceRow(label: String, current: String, options: List<Pair<String
                 modifier = Modifier.padding(horizontal = 8.dp).padding(bottom = 10.dp))
             options.forEach { (id, name) ->
                 val active = id == current
-                val tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 Surface(shape = RoundedCornerShape(14.dp), color = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("${tag}_${id.ifBlank { "default" }}")
                         .springPress().selectable(active, role = Role.RadioButton, onClick = { expanded = false; onSelect(id) })
@@ -149,22 +158,23 @@ internal fun ChoiceRow(label: String, current: String, options: List<Pair<String
                             Spacer(Modifier.width(14.dp))
                         } else if (tag == "app_theme") {
                             val symbol = when (id) {
-                                "light" -> Icons.Default.LightMode
-                                "dark" -> Icons.Default.DarkMode
-                                else -> Icons.Default.BrightnessAuto
+                                "light" -> R.drawable.pal_sun
+                                "dark" -> R.drawable.pal_moon
+                                else -> R.drawable.pal_auto
                             }
-                            Icon(symbol, null, tint = tint, modifier = Modifier.size(22.dp))
+                            MiniArt(symbol, size = 30)
                             Spacer(Modifier.width(14.dp))
                         } else if (tag == "app_language") {
-                            Box(Modifier.size(34.dp).background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                                if (id == "system") Icon(Icons.Default.Language, null, tint = tint, modifier = Modifier.size(20.dp))
-                                else Text(id.uppercase(), fontSize = 12.sp, color = tint, fontWeight = FontWeight.Bold)
+                            val ink = if (id == "id") Coral else Lilac
+                            Box(Modifier.size(34.dp).background(ink.copy(alpha = .12f), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                                if (id == "system") MiniArt(R.drawable.pal_world)
+                                else Text(id.uppercase(), fontSize = 13.sp, color = ink, fontWeight = FontWeight.Bold)
                             }
                             Spacer(Modifier.width(12.dp))
                         }
                         Text(name, Modifier.weight(1f), fontSize = 15.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                             color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
-                        if (active) Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                        if (active) MiniArt(R.drawable.pal_tick, size = 24)
                     }
                 }
             }
@@ -192,7 +202,7 @@ internal fun LazyListScope.settingsIndex(state: SettingsUiState, prefs: AppPrefe
                     Text(tr("SSH, provider dan model", "SSH, provider and model"), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.ChevronRight, null, tint = Lilac, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -204,6 +214,8 @@ internal fun LazyListScope.settingsIndex(state: SettingsUiState, prefs: AppPrefe
             SettingsDivider()
             SettingsRow(Icons.Default.Forum, tr("Chat Hermes", "Hermes chat"), "settings_chat",
                 value = if (prefs.chatFocused) "Server & Web" else tr("Bebas", "General")) { open("chat") }
+            SettingsDivider()
+            SettingsRow(Icons.Default.DataUsage, tr("Pemakaian AI", "AI usage"), "settings_usage") { open("usage") }
             SettingsDivider()
             SettingsRow(Icons.Default.Shield, tr("Privasi & aplikasi", "Privacy & app"), "settings_about",
                 value = BuildConfig.VERSION_NAME) { open("about") }

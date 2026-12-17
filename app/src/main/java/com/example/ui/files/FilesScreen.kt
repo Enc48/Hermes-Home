@@ -1,9 +1,9 @@
 package com.example.ui.files
-import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 import com.example.ui.components.*
 import androidx.compose.material3.HorizontalDivider
-import android.content.Context
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -71,7 +73,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.platform.LocalContext
@@ -92,7 +93,6 @@ import com.example.ui.theme.NavyDarkBackground
 import com.example.ui.theme.NavyDarkBorder
 import com.example.ui.theme.NavyDarkCard
 import com.example.ui.theme.TerminalCyan
-import com.example.ui.theme.TerminalGreen
 import com.example.ui.theme.TerminalRed
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -120,7 +120,8 @@ fun FilesScreen(
     transferDestination: TransferDestination? = null,
     onTransferDestinationHandled: () -> Unit = {},
     onSelectTransferProfile: (String) -> ServerConfig? = { null },
-    bottomOverlayInset: androidx.compose.ui.unit.Dp = 0.dp
+    bottomOverlayInset: androidx.compose.ui.unit.Dp = 0.dp,
+    onWorkingFolder: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -141,6 +142,55 @@ fun FilesScreen(
     val currentBatch = currentUploadBatch(batches, activeProfileId, uiState.currentPath)
     val currentUpload = uploadWorkInfos.firstOrNull { it.id.toString() == currentBatch?.workId }
     val uploadRunning = currentUpload?.state in setOf(WorkInfo.State.RUNNING, WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED)
+    // A quick swipe through Files should not compete with a new terminal SSH handshake.
+    // Once a listing starts it belongs to the ViewModel, not to the tab's visibility.
+    LaunchedEffect(sshTarget, isTabActive) {
+        if (isTabActive && !viewModel.isListingFor(sshTarget)) {
+            if (serverConfig.isSshConfigured && uiState.filesRevision == 0L) kotlinx.coroutines.delay(150)
+            if (!viewModel.isListingFor(sshTarget)) viewModel.loadFiles(config = serverConfig)
+        }
+    }
+    val listState = androidx.compose.runtime.key(activeProfileId, sshTarget, uiState.currentPath, uiState.searchQuery) {
+        rememberLazyListState()
+    }
+    val currentTarget = remember(sshTarget, uiState.filesRevision) { viewModel.isListingFor(sshTarget) }
+    val snapshot = uiState.files
+    val showHidden = preferences.showHiddenFiles
+    val sort = preferences.filesSort
+    // Search progress only appends matches. Keep that request's rows visible during the next sort,
+    // but invalidate them immediately on refresh, navigation, a new query or a target change.
+    var prepared by remember(listState, uiState.listingRequest, showHidden) { mutableStateOf(FileListing.Empty) }
+    LaunchedEffect(listState, uiState.filesRevision, sort, showHidden) {
+        prepared = if (snapshot.isEmpty() || !currentTarget) FileListing.Empty
+            else FileListing.prepare(snapshot, sort, showHidden)
+    }
+    val listing = if (currentTarget) prepared else FileListing.Empty
+    val preparing = !currentTarget || (snapshot.isNotEmpty() && listing === FileListing.Empty)
+    var viewedUpload by remember { mutableStateOf<Pair<UploadBatch, String>?>(null) }
+    var newPaths by remember(viewedUpload, listState, uiState.listingRequest, isTabActive) { mutableStateOf(emptySet<String>()) }
+    var focusedUpload by remember(viewedUpload, listState) { mutableStateOf(false) }
+    LaunchedEffect(viewedUpload, listState, listing, isTabActive) {
+        val (batch, path) = viewedUpload ?: return@LaunchedEffect
+        if (path != uiState.currentPath || uiState.searchQuery.isNotBlank() || !isTabActive || listing.rows.isEmpty()) return@LaunchedEffect
+        val (paths, first) = withContext(Dispatchers.Default) {
+            val paths = batch.newFilePaths(activeProfileId, serverConfig, path, listing.rows, System.currentTimeMillis())
+            paths to if (paths.isEmpty()) -1 else listing.rows.indexOfFirst { it.path in paths }
+        }
+        newPaths = paths
+        if (first >= 0 && !focusedUpload) {
+            focusedUpload = true
+            listState.scrollToItem(first + if (listing.folderCount == 0) 1 else 2)
+        }
+    }
+    LaunchedEffect(viewedUpload, activeProfileId, sshTarget, uiState.currentPath, uiState.searchQuery, uiState.isLoading, isTabActive) {
+        val (batch, path) = viewedUpload ?: return@LaunchedEffect
+        if (batch.profileId == activeProfileId && batch.matchesTarget(serverConfig) && path == uiState.currentPath &&
+            uiState.searchQuery.isBlank() && isTabActive) {
+            if (uiState.isLoading) return@LaunchedEffect
+            kotlinx.coroutines.delay(15_000)
+        }
+        viewedUpload = null
+    }
     val observedWork = remember { mutableMapOf<String, WorkInfo.State>() }
     val observingSince = remember { System.currentTimeMillis() }
     LaunchedEffect(uploadWorkInfos) {
@@ -149,17 +199,29 @@ fun FilesScreen(
             val previous = observedWork.put(id, work.state)
             if (work.state.isFinished && previous?.isFinished != true) {
                 val batch = transferStore.read().firstOrNull { it.workId == id }
-                if (batch?.profileId == activeProfileId && (previous != null || batch.createdAt >= observingSince) && batch.entries.any { it.destination == uiState.currentPath }) {
-                    viewModel.reportBackgroundUploadResult("${batch.succeeded}/${batch.entries.size} " + resources.getString(R.string.transfer_done), batch.failed > 0 || batch.cancelled > 0)
+                if (batch?.profileId == activeProfileId && batch.matchesTarget(serverConfig) && (previous != null || batch.createdAt >= observingSince) && batch.entries.any { it.destination == uiState.currentPath }) {
+                    viewModel.reportBackgroundUploadResult(resources.getString(R.string.upload_summary_short, batch.succeeded, batch.entries.size), batch.failed > 0 || batch.cancelled > 0)
                     viewModel.loadFiles(config = serverConfig)
                 }
             }
         }
     }
-    fun openTransferFolder(batch: UploadBatch, path: String) {
+    fun selectUploadTarget(batch: UploadBatch): ServerConfig? {
+        val saved = EncryptedStorage(context).loadProfiles().firstOrNull { it.id == batch.profileId }?.config
+        if (saved == null || !batch.matchesTarget(saved)) {
+            Toast.makeText(context, resources.getString(if (saved == null) R.string.profile_missing else R.string.upload_target_changed), Toast.LENGTH_LONG).show()
+            return null
+        }
         val config = onSelectTransferProfile(batch.profileId)
-        if (config == null) Toast.makeText(context, resources.getString(R.string.profile_missing), Toast.LENGTH_LONG).show()
-        else { viewModel.navigateTo(path, config); showTransfers = false }
+        if (config != null && batch.matchesTarget(config)) return config
+        Toast.makeText(context, resources.getString(R.string.upload_target_changed), Toast.LENGTH_LONG).show()
+        return null
+    }
+    fun openTransferFolder(batch: UploadBatch, path: String) {
+        val config = selectUploadTarget(batch) ?: return
+        viewModel.navigateTo(path, config)
+        viewedUpload = batch to path
+        showTransfers = false
     }
     LaunchedEffect(transferDestination, isTabActive) {
         if (transferDestination != null && isTabActive) {
@@ -187,34 +249,50 @@ fun FilesScreen(
     var itemToDelete by remember { mutableStateOf<RemoteFileItem?>(null) }
     var itemToInspect by remember { mutableStateOf<RemoteFileItem?>(null) }
     var itemsToDelete by remember { mutableStateOf<List<RemoteFileItem>?>(null) }
-    var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedPaths by remember(listState, showHidden) { mutableStateOf<Set<String>>(emptySet()) }
+    var askItem by remember(serverConfig, activeProfileId, uiState.currentPath, uiState.searchQuery,
+        preferences.showHiddenFiles, isTabActive, selectedPaths, uiState.isLoading, showTransfers) {
+        mutableStateOf<RemoteFileItem?>(null)
+    }
+    val askAbout: ((RemoteFileItem) -> Unit)? = if (onAskHermesAboutFile == null) null else { item ->
+        if (isTabActive && viewModel.canAskAbout(item, serverConfig)) {
+            askItem = item
+        }
+    }
 
-    LaunchedEffect(uiState.currentPath, uiState.searchQuery, sshTarget, preferences.showHiddenFiles) {
-        selectedPaths = emptySet()
+    val chooseFolder: ((RemoteFileItem) -> Unit)? = if (onWorkingFolder == null || !serverConfig.isSshConfigured) null else { item ->
+        if (isTabActive && item.isDirectory && viewModel.canAskAbout(item, serverConfig) &&
+            EncryptedStorage(context).getActiveProfileId() == activeProfileId) onWorkingFolder(item.path)
+    }
+
+    LaunchedEffect(listState, showHidden) {
         itemToDelete = null
         itemsToDelete = null
         itemToRename = null
         itemToInspect = null
     }
-    LaunchedEffect(uiState.files) {
-        selectedPaths = selectedPaths.intersect(uiState.files.map { it.path }.toSet())
+    val selectedItems = remember(listing, selectedPaths) { listing.selected(selectedPaths) }
+    val selectionReady = selectedItems.isNotEmpty() && selectedItems.size == selectedPaths.size
+    val includesFolder = remember(listing, selectedPaths) {
+        if (selectedPaths === listing.byPath.keys) listing.folderCount > 0 else selectedItems.any { it.isDirectory }
     }
-    val selectedItems = remember(uiState.files, selectedPaths) {
-        uiState.files.filter { it.path in selectedPaths }
+    LaunchedEffect(listing, preparing, uiState.isLoading, uiState.isSearching) {
+        // A refresh first publishes an empty list. Only prune after the replacement is ready.
+        if (!preparing && !uiState.isLoading && !uiState.isSearching &&
+            (snapshot.isEmpty() || listing.source === snapshot) && selectedItems.size != selectedPaths.size) {
+            selectedPaths = selectedItems.mapTo(mutableSetOf()) { it.path }
+        }
     }
     fun toggleSelection(item: RemoteFileItem) {
         selectedPaths = if (item.path in selectedPaths) selectedPaths - item.path else selectedPaths + item.path
     }
-    fun openOrSelect(item: RemoteFileItem, open: () -> Unit) {
-        if (selectedPaths.isNotEmpty()) toggleSelection(item) else open()
-    }
 
     // Native Back-Button Navigation:
-    // 1. If any dialog/file preview is open, dismiss it.
+    // 1. If any dialog is open, dismiss it.
     // 2. If in a sub-directory, navigate up to parent folder.
     // 3. When at root directory ("/") and no dialog is open, BackHandler is disabled, allowing default system back behavior (closing tab/app).
     val canNavigateUp = serverConfig.isSshConfigured && viewModel.canNavigateUp()
-    val isAnyOverlayOpen = itemToInspect != null || uiState.searchQuery.isNotBlank() || selectedPaths.isNotEmpty() || uiState.imagePreview != null || uiState.viewingFileContent != null || showNewFolderDialog || showNewFileDialog || itemToRename != null || itemToDelete != null || itemsToDelete != null
+    val isAnyOverlayOpen = itemToInspect != null || uiState.searchQuery.isNotBlank() || selectedPaths.isNotEmpty() || showNewFolderDialog || showNewFileDialog || itemToRename != null || itemToDelete != null || itemsToDelete != null
 
     BackHandler(enabled = isTabActive && (canNavigateUp || isAnyOverlayOpen)) {
         when {
@@ -225,8 +303,6 @@ fun FilesScreen(
             selectedPaths.isNotEmpty() -> selectedPaths = emptySet()
             itemToRename != null -> itemToRename = null
             itemToDelete != null -> itemToDelete = null
-            uiState.imagePreview != null -> viewModel.closeImagePreview()
-            uiState.viewingFileContent != null -> viewModel.setViewingFile(null)
             uiState.searchQuery.isNotBlank() -> viewModel.updateSearchQuery("")
             canNavigateUp -> viewModel.navigateUp(serverConfig)
         }
@@ -238,54 +314,87 @@ fun FilesScreen(
     var uploadHost by rememberSaveable { mutableStateOf(serverConfig.sshHost) }
     var uploadPort by rememberSaveable { mutableStateOf(serverConfig.sshPort) }
     var uploadUser by rememberSaveable { mutableStateOf(serverConfig.sshUser) }
+    var failedNames by rememberSaveable { mutableStateOf<List<String>?>(null) }
+    var failedTargets by rememberSaveable { mutableStateOf<List<String>?>(null) }
     var pendingUploads by rememberSaveable { mutableStateOf<List<Uri>>(emptyList()) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris: List<Uri> ->
-        pendingUploads = uris
+        pendingUploads = uris.distinct()
         if (uris.isNotEmpty() && android.os.Build.VERSION.SDK_INT >= 33 &&
             androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
     }
-    if (pendingUploads.isNotEmpty()) AlertDialog(onDismissRequest = { pendingUploads = emptyList() },
-        title = { Text(tr("Unggah ${pendingUploads.size} file", "Upload ${pendingUploads.size} files")) },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("${EncryptedStorage(context).loadProfiles().firstOrNull { it.id == uploadProfileId }?.name.orEmpty()} · $uploadDestinationPath", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val fileNames = pendingUploads.map { uploadDisplayName(context, it) }
-            Text(fileNames.take(3).joinToString("\n") + if (fileNames.size > 3) "\n+${fileNames.size - 3}" else "", maxLines = 4, overflow = TextOverflow.Ellipsis)
-            val replacements = uiState.files.filter { !it.isDirectory && it.name in fileNames }
-            if (replacements.isNotEmpty()) Text(
-                tr("File yang sudah ada dan akan diganti:\n", "Existing files that will be replaced:\n") + replacements.joinToString("\n") { it.name },
-                color = MaterialTheme.colorScheme.error
-            )
-        } }, confirmButton = { TextButton(onClick = {
-            val config = EncryptedStorage(context).loadProfiles().firstOrNull { it.id == uploadProfileId }?.config
-            if (config == null || config.sshHost != uploadHost || config.sshPort != uploadPort || config.sshUser != uploadUser) {
-                Toast.makeText(context, resources.getString(R.string.upload_target_changed), Toast.LENGTH_LONG).show()
-            } else viewModel.uploadMultipleFiles(context.applicationContext, pendingUploads, config, uploadDestinationPath, uploadProfileId)
+    if (pendingUploads.isNotEmpty()) {
+        val sources = pendingUploads
+        val profile = remember(uploadProfileId) { EncryptedStorage(context).loadProfiles().firstOrNull { it.id == uploadProfileId } }
+        val config = profile?.config?.takeIf { it.sshHost == uploadHost && it.sshPort == uploadPort && it.sshUser == uploadUser }
+        UploadReview(sources.size, "${profile?.name.orEmpty()} · $uploadDestinationPath",
+            onDismiss = { pendingUploads = emptyList() }, load = {
+                if (config == null || uploadDestinationPath.isBlank()) throw UploadException(UploadIssue.TARGET)
+                val picked = sources.map { UploadQueue.describe(context, it, uploadDestinationPath) }
+                reviewUploads(matchUploadSources(picked, failedNames, failedTargets), config)
+            }) { entries ->
+            if (config != null) viewModel.uploadReviewed(context.applicationContext, entries, config, uploadProfileId, failedNames)
             pendingUploads = emptyList()
-        }) { Text(tr("Unggah", "Upload")) } }, dismissButton = { TextButton(onClick = { pendingUploads = emptyList() }) { Text(tr("Batal", "Cancel")) } })
+        }
+    }
 
+    val gate = remember(isTabActive, activeProfileId, sshTarget) { DownloadOpenGate() }
+    val openDownload = rememberDownloadOpener(gate, uiState.downloadResult, isTabActive)
+    var requestOpen by remember(gate) { mutableStateOf(false) }
+    var reviewDownloads by remember(gate) { mutableStateOf<List<RemoteFileItem>>(emptyList()) }
+    val folderUnavailable = tr("Pemilih folder tidak tersedia.", "Folder picker unavailable.")
     val downloadFolderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        viewModel.completeDownload(context.applicationContext, uri)
+        val consent = if (uri != null && isTabActive && requestOpen) gate.arm() else null
+        requestOpen = false
+        viewModel.completeDownload(context.applicationContext, uri, consent)
         if (uri != null) selectedPaths = emptySet()
     }
+    fun launchDestinationPicker() {
+        try {
+            downloadFolderLauncher.launch(null)
+        } catch (_: Exception) {
+            requestOpen = false
+            viewModel.cancelDownloadPicker()
+            Toast.makeText(context, folderUnavailable, Toast.LENGTH_LONG).show()
+        }
+    }
+    val downloadPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        // A denial only disables notifications. The download still proceeds through SAF.
+        if (viewModel.uiState.value.isChoosingDownloadFolder && isTabActive) launchDestinationPicker()
+        else viewModel.cancelDownloadPicker()
+    }
+    val busy = tr("Tunggu unduhan saat ini selesai.", "Wait for the current download to finish.")
     val chooseDownloadFolder: (List<RemoteFileItem>) -> Unit = { items ->
-        if (viewModel.prepareDownload(items, serverConfig)) {
-            try {
-                downloadFolderLauncher.launch(null)
-            } catch (e: Exception) {
-                viewModel.cancelDownloadPicker()
-                Toast.makeText(context, "Tidak dapat membuka pemilih folder: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+        if (uiState.isDownloading || uiState.isChoosingDownloadFolder) Toast.makeText(context, busy, Toast.LENGTH_SHORT).show()
+        else reviewDownloads = items.distinctBy { it.path }
+    }
+    fun activate(item: RemoteFileItem) {
+        item.activateInBrowser(selectedPaths.isNotEmpty(), ::toggleSelection,
+            onFolder = { viewModel.navigateTo(it.path, serverConfig) }, onDownload = chooseDownloadFolder)
+    }
+    if (reviewDownloads.isNotEmpty()) {
+        val downloads = reviewDownloads
+        DownloadReview(downloads, onDismiss = { reviewDownloads = emptyList() }) { autoOpen ->
+            reviewDownloads = emptyList()
+            if (viewModel.prepareDownload(downloads, serverConfig)) {
+                requestOpen = autoOpen
+                if (android.os.Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    runCatching { downloadPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS) }.onFailure { launchDestinationPicker() }
+                } else launchDestinationPicker()
             }
         }
     }
 
+    val pickerUnavailable = tr("Pemilih file tidak tersedia.", "File picker unavailable.")
     // Safe launch helper for file picker using SAF OpenMultipleDocuments
     val launchFilePicker = {
         try {
+            failedNames = null
+            failedTargets = null
             uploadDestinationPath = viewModel.currentRemotePath()
             uploadProfileId = activeProfileId
             uploadHost = serverConfig.sshHost; uploadPort = serverConfig.sshPort; uploadUser = serverConfig.sshUser
@@ -293,22 +402,26 @@ fun FilesScreen(
         } catch (e: Exception) {
             Toast.makeText(
                 context,
-                "Tidak dapat membuka pemilih berkas: ${e.localizedMessage ?: e.message}",
+                pickerUnavailable,
                 Toast.LENGTH_LONG
             ).show()
         }
     }
     LaunchedEffect(reselectSource) {
         reselectSource?.let { batch ->
-            val config = onSelectTransferProfile(batch.profileId)
+            val config = selectUploadTarget(batch)
             if (config != null) {
-                uploadDestinationPath = batch.entries.first().destination
+                failedNames = batch.retryable.map { it.sourceName }
+                failedTargets = batch.retryable.map { it.name }
+                uploadDestinationPath = batch.retryable.first().destination
                 uploadProfileId = batch.profileId
                 uploadHost = config.sshHost; uploadPort = config.sshPort; uploadUser = config.sshUser
                 viewModel.navigateTo(uploadDestinationPath, config)
                 showTransfers = false
-                filePickerLauncher.launch(arrayOf("*/*"))
-            } else Toast.makeText(context, resources.getString(R.string.profile_missing), Toast.LENGTH_LONG).show()
+                runCatching { filePickerLauncher.launch(arrayOf("*/*")) }.onFailure {
+                    Toast.makeText(context, pickerUnavailable, Toast.LENGTH_LONG).show()
+                }
+            }
             reselectSource = null
         }
     }
@@ -328,20 +441,8 @@ fun FilesScreen(
         }
     }
 
-    // Initial load and reload when config changes
-    LaunchedEffect(sshTarget) {
-        viewModel.loadFiles(config = serverConfig)
-    }
 
-    val filteredList = remember(uiState.files, preferences.filesSort, preferences.showHiddenFiles) {
-        val order = when (preferences.filesSort) {
-            "modified" -> compareByDescending<RemoteFileItem> { it.modifiedTime }.thenBy { it.name.lowercase() }
-            "size" -> compareByDescending<RemoteFileItem> { it.sizeBytes }.thenBy { it.name.lowercase() }
-            else -> compareBy<RemoteFileItem> { it.name.lowercase() }
-        }
-        uiState.files.filter { preferences.showHiddenFiles || !it.name.startsWith('.') }
-            .sortedWith(compareBy<RemoteFileItem> { !it.isDirectory }.then(order))
-    }
+    val filteredList = listing.rows
 
     Box(
         modifier = modifier
@@ -377,28 +478,28 @@ fun FilesScreen(
                     IconButton(onClick = { selectedPaths = emptySet() }) {
                         Icon(Icons.Default.Close, "Batal memilih", tint = MaterialTheme.colorScheme.onPrimaryContainer)
                     }
-                    Text(tr("${selectedItems.size} dipilih", "${selectedItems.size} selected"), color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text(tr("${selectedPaths.size} dipilih", "${selectedPaths.size} selected"), color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     IconButton(
-                        onClick = { selectedPaths = filteredList.mapTo(mutableSetOf()) { it.path } },
-                        enabled = selectedItems.size < filteredList.size,
+                        onClick = { selectedPaths = listing.byPath.keys },
+                        enabled = selectionReady && selectedItems.size < filteredList.size,
                         modifier = Modifier.testTag("files_select_all")
                     ) {
-                        Icon(Icons.Default.CheckCircle, tr("Pilih semua", "Select all"), tint = if (selectedItems.size < filteredList.size) MaterialTheme.colorScheme.onPrimaryContainer else TextSecondary)
+                        Icon(Icons.Default.CheckCircle, tr("Pilih semua", "Select all"), tint = if (selectionReady && selectedItems.size < filteredList.size) MaterialTheme.colorScheme.onPrimaryContainer else TextSecondary)
                     }
                     IconButton(
                         onClick = {
                             chooseDownloadFolder(selectedItems)
                         },
-                        enabled = selectedItems.isNotEmpty() && selectedItems.none { it.isDirectory } &&
+                        enabled = selectionReady && !includesFolder &&
                             !uiState.isDownloading && !uiState.isChoosingDownloadFolder
                     ) {
                         Icon(Icons.Default.SaveAlt, tr("Download pilihan", "Download selected files"), tint = MaterialTheme.colorScheme.onPrimaryContainer)
                     }
-                    IconButton(onClick = { itemsToDelete = selectedItems }, enabled = selectedItems.isNotEmpty() && !uiState.isDeleting) {
+                    IconButton(onClick = { itemsToDelete = selectedItems }, enabled = selectionReady && !uiState.isDeleting) {
                         Icon(Icons.Default.Delete, tr("Hapus pilihan", "Delete selected items"), tint = TerminalRed)
                     }
                 }
-                if (selectedItems.any { it.isDirectory }) {
+                if (includesFolder) {
                     Text(tr("Download hanya untuk file. Batalkan pilihan folder untuk mengunduh.", "Downloads support files. Deselect folders to continue."),
                         color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
                 }
@@ -422,7 +523,7 @@ fun FilesScreen(
             }
 
             // Transfer state: persistent progress while active, concise completion result afterwards.
-            if (uploadRunning || uiState.isDownloading || uiState.transferStatus != null) {
+            if (uploadRunning || uiState.transferStatus != null) {
                 TailHarnessCard(
                     backgroundColor = NavyDarkCard,
                     borderColor = NavyDarkBorder,
@@ -432,27 +533,29 @@ fun FilesScreen(
                 ) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (uploadRunning || uiState.isDownloading) {
-                                CircularProgressIndicator(color = BurntOrange, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                            if (uploadRunning) {
+                                CompanionArt(Pal.Server, Modifier.size(42.dp))
                             } else if (uiState.transferFailed) {
                                 Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = TerminalRed, modifier = Modifier.size(20.dp))
                             } else {
-                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = TerminalGreen, modifier = Modifier.size(20.dp))
+                                CompanionArt(Pal.Gift, Modifier.size(42.dp))
                             }
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     if (uploadRunning) {
-                                        val fileName = currentUpload?.progress?.getString(SftpUploadWorker.KEY_NAME) ?: currentBatch?.entries?.firstOrNull()?.name.orEmpty()
+                                        val fileName = displayUploadName(currentUpload?.progress?.getString(SftpUploadWorker.KEY_NAME)
+                                            ?: currentBatch?.entries?.firstOrNull()?.name.orEmpty(), stringResource(R.string.upload_file_fallback))
                                         val index = currentUpload?.progress?.getInt(SftpUploadWorker.KEY_INDEX, 0) ?: 0
                                         val count = currentUpload?.progress?.getInt(SftpUploadWorker.KEY_COUNT, 0) ?: 0
                                         if (currentBatch?.entries?.none { it.state == UploadState.UPLOADING } != false) tr("Menunggu · $fileName", "Waiting · $fileName")
                                         else "$index/$count · $fileName"
-                                    } else uiState.transferStatus ?: tr("Mengunduh file", "Downloading files"),
+                                    } else tr("Unggahan", "Upload") + " · " + uiState.transferStatus,
                                     color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis
                                 )
-                                (if (uploadRunning) "${currentUpload?.progress?.getInt(SftpUploadWorker.KEY_PERCENT, 0) ?: 0}%" else uiState.downloadingFileName)?.let {
+                                (if (uploadRunning) currentUpload?.progress?.takeIf { it.getLong(SftpUploadWorker.KEY_TOTAL_BYTES, -1) > 0 }
+                                    ?.let { "${it.getInt(SftpUploadWorker.KEY_PERCENT, 0)}%" } else null)?.let {
                                     Text(it, color = TextSecondary, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
@@ -460,11 +563,11 @@ fun FilesScreen(
                             if (uploadRunning) TextButton(onClick = { selectedTransfer = batches.firstOrNull { it.workId == currentUpload?.id.toString() }?.id; showTransfers = true }) { Text(stringResource(R.string.view_results)) }
                             if (!uploadRunning && uiState.transferStatus != null) {
                                 IconButton(onClick = viewModel::clearTransferStatus, modifier = Modifier.size(44.dp)) {
-                                    Icon(Icons.Default.Close, "Tutup status transfer", tint = TextSecondary)
+                                    Icon(Icons.Default.Close, tr("Tutup status transfer", "Dismiss transfer status"), tint = com.example.ui.components.Coral)
                                 }
                             }
                         }
-                        if (uploadRunning || uiState.isDownloading) {
+                        if (uploadRunning) {
                             Spacer(Modifier.height(10.dp))
                             val progress = currentUpload?.progress?.getInt(SftpUploadWorker.KEY_PERCENT, 0) ?: 0
                             if (uploadRunning && (currentUpload?.progress?.getLong(SftpUploadWorker.KEY_TOTAL_BYTES, -1L) ?: -1L) > 0) LinearProgressIndicator(
@@ -481,6 +584,11 @@ fun FilesScreen(
             }
 
             Spacer(modifier = Modifier.height(4.dp))
+
+            val retryItems = viewModel.retryItems(serverConfig)
+            DownloadPanel(uiState, viewModel::cancelDownload, viewModel::dismissDownload,
+                onRetry = if (retryItems.isEmpty()) null else ({ chooseDownloadFolder(retryItems) }),
+                onOpen = openDownload)
 
             // Content Area
             Box(
@@ -509,7 +617,7 @@ fun FilesScreen(
                             }
                         }
                     }
-                    uiState.isLoading -> {
+                    uiState.isLoading || preparing -> {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 CircularProgressIndicator(color = BurntOrange)
@@ -567,7 +675,7 @@ fun FilesScreen(
                             Icon(
                                 Icons.Default.FolderOpen,
                                 contentDescription = null,
-                                tint = TextSecondary.copy(alpha = 0.6f),
+                                tint = Gold,
                                 modifier = Modifier.size(48.dp)
                             )
                             Spacer(modifier = Modifier.height(12.dp))
@@ -578,15 +686,13 @@ fun FilesScreen(
                     }
                     else -> {
                         FileItemsList(filteredList, selectedPaths, uiState.searchQuery.isNotBlank(), bottomOverlayInset,
-                            onOpen = { item -> openOrSelect(item) {
-                                if (item.isDirectory) viewModel.navigateTo(item.path, serverConfig)
-                                else viewModel.readFile(item, serverConfig, context.cacheDir)
-                            } },
+                            onOpen = ::activate,
                             onLongClick = ::toggleSelection,
                             onRename = { itemToRename = it; renameNewName = it.name },
                             onDelete = { itemToDelete = it },
-                            onDownload = { chooseDownloadFolder(listOf(it)) },
-                            onInfo = { itemToInspect = it })
+                            onDownload = ::activate,
+                            onInfo = { itemToInspect = it }, newPaths = newPaths, onAsk = askAbout, onWorkspace = chooseFolder,
+                            folderCount = listing.folderCount, listState = listState)
                     }
                 }
             }
@@ -597,7 +703,18 @@ fun FilesScreen(
             uiState.searchQuery.isBlank() && uiState.errorMessage == null && !uiState.isLoading) UploadButton(bottomOverlayInset, launchFilePicker)
     }
 
-    // New Folder Dialog
+    askItem?.let { item ->
+        if (onAskHermesAboutFile != null && viewModel.canAskAbout(item, serverConfig)) {
+            FileAskDialog(item, serverConfig, onDismiss = { askItem = null }) { draft ->
+                if (askItem === item && viewModel.canAskAbout(item, serverConfig) &&
+                    EncryptedStorage(context).getActiveProfileId() == activeProfileId) {
+                    askItem = null
+                    onAskHermesAboutFile(draft.name, draft.content)
+                } else askItem = null
+            }
+        }
+    }
+
     itemToInspect?.let { item ->
         AlertDialog(
             onDismissRequest = { itemToInspect = null },
@@ -841,55 +958,48 @@ fun FilesScreen(
             }
         )
     }
+}
 
-    uiState.imagePreview?.let { preview ->
-        androidx.compose.ui.window.Dialog(onDismissRequest = { viewModel.closeImagePreview() },
-            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-            Column(Modifier.fillMaxSize().background(Color(0xff141729)).padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(preview.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { viewModel.closeImagePreview() }) { Text(tr("Tutup", "Close"), color = Color.White) }
-                }
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    when {
-                        preview.bitmap != null -> androidx.compose.foundation.Image(
-                            bitmap = preview.bitmap.asImageBitmap(), contentDescription = preview.name,
-                            modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
-                        preview.error != null -> Text(preview.error, color = Color.White)
-                        else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            CircularProgressIndicator(color = Color(0xff62ae91))
-                            Spacer(Modifier.height(12.dp))
-                            Text(tr("Mengunduh gambar…", "Downloading image…"), color = Color.White)
-                        }
+@Composable
+internal fun FileAskDialog(
+    item: RemoteFileItem,
+    config: ServerConfig,
+    onDismiss: () -> Unit,
+    readPreview: suspend (RemoteFileItem, ServerConfig) -> String? = ::readFileAskPreview,
+    onContinue: (FileAskDraft) -> Unit
+) {
+    val english = tr("id", "en") == "en"
+    var draft by remember(item, config, english) { mutableStateOf<FileAskDraft?>(null) }
+    LaunchedEffect(item, config, english) {
+        draft = prepareFileAskDraft(item, english) { readPreview(item, config) }
+    }
+    val review = draft
+    FormDialog(onDismissRequest = onDismiss,
+        title = { PanelTitle(Icons.Default.SmartToy, tr("Tanya AI", "Ask AI"), pal = Pal.Hermes) },
+        text = {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (review == null) {
+                    Text(tr("Menyiapkan pratinjau…", "Preparing preview…"))
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                } else {
+                    Text(review.explanation)
+                    Text(tr("Lampiran ini masuk ke draf. Pesan baru dikirim saat kamu menekan Kirim di chat.",
+                        "This attachment goes into a draft. Nothing is sent until you tap Send in chat."), color = TextSecondary)
+                    SelectionContainer {
+                        Text(review.content, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background, FieldShape)
+                            .padding(12.dp).testTag("file_ask_preview"), color = TextPrimary,
+                            fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 20.sp)
                     }
                 }
             }
-        }
-    }
-
-    // File Preview Dialog
-    val previewData = uiState.viewingFileContent
-    if (previewData != null) {
-        val (previewName, previewContent) = previewData
-        com.example.ui.components.FixedListDialog(onDismiss = { viewModel.setViewingFile(null) }) {
-            Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(previewName, Modifier.weight(1f), fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                IconButton({ viewModel.setViewingFile(null) }) { Icon(Icons.Default.Close, tr("Tutup", "Close")) }
+        },
+        confirmButton = {
+            Button(onClick = { if (review != null) onContinue(review) }, enabled = review != null,
+                modifier = Modifier.testTag("file_ask_continue")) {
+                Text(tr("Buka draf chat", "Open chat draft"))
             }
-            SelectionContainer(Modifier.fillMaxWidth().weight(1f, fill = false).clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState()).padding(14.dp)) {
-                Text(previewContent, color = TextPrimary, fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 20.sp)
-            }
-            if (onAskHermesAboutFile != null) TextButton({
-                onAskHermesAboutFile(previewName, previewContent)
-                viewModel.setViewingFile(null)
-            }, Modifier.fillMaxWidth().testTag("ask_about_file")) {
-                Icon(Icons.Default.SmartToy, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(tr("Tanya Hermes", "Ask Hermes"), fontWeight = FontWeight.SemiBold)
-            }
-        }
-    }
+        },
+        dismissButton = { TextButton(onDismiss) { Text(tr("Batal", "Cancel")) } })
 }
 
 @Composable
@@ -908,6 +1018,7 @@ internal fun BoxScope.UploadButton(bottomOverlayInset: androidx.compose.ui.unit.
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            CompanionArt(Pal.Cloud, Modifier.size(36.dp))
             Icon(
                 Icons.Default.FileUpload,
                 contentDescription = tr("Unggah file", "Upload files"),
@@ -923,13 +1034,17 @@ internal fun BoxScope.UploadButton(bottomOverlayInset: androidx.compose.ui.unit.
     }
 }
 
-private fun uploadDisplayName(context: Context, uri: Uri): String = runCatching {
-    context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) cursor.getString(0)?.takeIf(String::isNotBlank) else null
+/** Row taps and menu actions use listing metadata only. A file always goes to download review. */
+internal fun RemoteFileItem.activateInBrowser(
+    selecting: Boolean, onSelect: (RemoteFileItem) -> Unit,
+    onFolder: (RemoteFileItem) -> Unit, onDownload: (List<RemoteFileItem>) -> Unit
+) {
+    when {
+        selecting -> onSelect(this)
+        isDirectory -> onFolder(this)
+        else -> onDownload(listOf(this))
     }
-}.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: trFileFallback(context)
-
-private fun trFileFallback(context: Context): String = context.getString(com.example.R.string.new_file)
+}
 
 @Composable
 internal fun FileItemsList(
@@ -937,10 +1052,20 @@ internal fun FileItemsList(
     bottomOverlayInset: androidx.compose.ui.unit.Dp,
     onOpen: (RemoteFileItem) -> Unit, onLongClick: (RemoteFileItem) -> Unit,
     onRename: (RemoteFileItem) -> Unit, onDelete: (RemoteFileItem) -> Unit,
-    onDownload: (RemoteFileItem) -> Unit, onInfo: (RemoteFileItem) -> Unit
+    onDownload: (RemoteFileItem) -> Unit, onInfo: (RemoteFileItem) -> Unit,
+    newPaths: Set<String> = emptySet(), onAsk: ((RemoteFileItem) -> Unit)? = null,
+    onWorkspace: ((RemoteFileItem) -> Unit)? = null,
+    folderCount: Int = remember(items) { items.indexOfFirst { !it.isDirectory }.let { if (it < 0) items.size else it } },
+    listState: LazyListState = rememberLazyListState()
 ) {
-    val (folders, files) = remember(items) { items.partition { it.isDirectory } }
+    // The prepared list is already grouped. Both sublists are views, not copies of the directory.
+    val folders = items.subList(0, folderCount)
+    val files = items.subList(folderCount, items.size)
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val zone = java.util.TimeZone.getDefault()
+    val formatter = remember(locale, zone.id) { FileRowFormatter(locale, zone) }
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().testTag("files_list"),
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 96.dp + bottomOverlayInset),
         verticalArrangement = Arrangement.spacedBy(9.dp)
@@ -951,9 +1076,9 @@ internal fun FileItemsList(
             }
         }
         items(folders, key = { it.path }, contentType = { "file_row" }) { item ->
-            FileItemCard(item, { onOpen(item) }, { onLongClick(item) }, { onRename(item) },
+            FileItemCard(item, formatter, { onOpen(item) }, { onLongClick(item) }, { onRename(item) },
                 { onDelete(item) }, { onDownload(item) }, { onInfo(item) },
-                item.path in selectedPaths, selectedPaths.isNotEmpty(), showPath)
+                item.path in selectedPaths, selectedPaths.isNotEmpty(), showPath, onAsk = onAsk, onWorkspace = onWorkspace)
         }
         if (files.isNotEmpty()) {
             item(key = "files_header", contentType = "header") {
@@ -961,9 +1086,9 @@ internal fun FileItemsList(
             }
         }
         items(files, key = { it.path }, contentType = { "file_row" }) { item ->
-            FileItemCard(item, { onOpen(item) }, { onLongClick(item) }, { onRename(item) },
+            FileItemCard(item, formatter, { onOpen(item) }, { onLongClick(item) }, { onRename(item) },
                 { onDelete(item) }, { onDownload(item) }, { onInfo(item) },
-                item.path in selectedPaths, selectedPaths.isNotEmpty(), showPath)
+                item.path in selectedPaths, selectedPaths.isNotEmpty(), showPath, isNew = item.path in newPaths, onAsk = onAsk)
         }
     }
 }
@@ -992,8 +1117,9 @@ private fun FileInfoDetail(label: String, value: String) {
 
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-fun FileItemCard(
+internal fun FileItemCard(
     item: RemoteFileItem,
+    formatter: FileRowFormatter,
     onOpen: () -> Unit,
     onLongClick: () -> Unit,
     onRename: () -> Unit,
@@ -1002,18 +1128,17 @@ fun FileItemCard(
     onInfo: () -> Unit,
     isSelected: Boolean = false,
     selectionMode: Boolean = false,
-    showPath: Boolean = false
+    showPath: Boolean = false,
+    isNew: Boolean = false,
+    onAsk: ((RemoteFileItem) -> Unit)? = null,
+    onWorkspace: ((RemoteFileItem) -> Unit)? = null
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
-    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
-    val timeZone = java.util.TimeZone.getDefault().id
-    val formattedDate = remember(item.modifiedTime, locale, timeZone) { item.formattedDate }
-    val formattedSize = remember(item.sizeBytes, item.isDirectory) { item.formattedSize }
-
-    val category = remember(item.name, item.isDirectory, item.permissions, item.extension) { FileCategory.of(item) }
+    var menuExpanded by remember(item, selectionMode) { mutableStateOf(false) }
+    val detail = remember(item, formatter) { formatter.detail(item) }
+    val category = remember(item) { FileCategory.of(item) }
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(18.dp)
-    Row(Modifier.fillMaxWidth().springPress().clip(shape).background(if (isSelected) colors.primaryContainer else colors.surface)
+    Row(Modifier.fillMaxWidth().clip(shape).background(if (isSelected) colors.primaryContainer else colors.surface)
         .combinedClickable(onClick = onOpen, onLongClick = onLongClick).testTag("file_item_${item.name}")
         .heightIn(min = 64.dp).padding(start = 12.dp, end = 2.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -1022,7 +1147,6 @@ fun FileItemCard(
         Column(Modifier.weight(1f)) {
             Text(item.name, color = colors.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
                 lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            val detail = listOfNotNull(formattedSize.takeUnless { item.isDirectory }, formattedDate.takeUnless { it == "-" }).joinToString("  ·  ")
             if (detail.isNotEmpty()) Text(detail, color = colors.onSurfaceVariant, fontSize = 12.sp,
                 lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (showPath) {
@@ -1037,6 +1161,11 @@ fun FileItemCard(
             }
         }
 
+        if (isNew) Text(stringResource(R.string.upload_new), style = MaterialTheme.typography.labelSmall,
+            color = colors.onPrimaryContainer, fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(start = 6.dp).background(colors.primaryContainer, RoundedCornerShape(8.dp))
+                .padding(horizontal = 8.dp, vertical = 4.dp).testTag("new_upload_${item.name}"))
+
         // 3-dots Action Menu
         if (selectionMode) {
             Checkbox(checked = isSelected, onCheckedChange = { onOpen() })
@@ -1045,13 +1174,13 @@ fun FileItemCard(
                 Icon(
                     Icons.Default.MoreVert,
                     contentDescription = tr("Tindakan untuk ${item.name}", "Actions for ${item.name}"),
-                    tint = TextSecondary,
+                    tint = com.example.ui.components.Lilac,
                     modifier = Modifier.size(20.dp)
                 )
             }
 
-            com.example.ui.components.AppMenu(
-                expanded = menuExpanded,
+            if (menuExpanded) com.example.ui.components.AppMenu(
+                expanded = true,
                 onDismissRequest = { menuExpanded = false }
             ) {
                 Row(Modifier.width(254.dp).padding(horizontal = 14.dp, vertical = 10.dp),
@@ -1064,33 +1193,32 @@ fun FileItemCard(
                     }
                 }
                 HorizontalDivider(Modifier.padding(horizontal = 14.dp))
-                DropdownMenuItem(
-                    text = { Text(if (item.isDirectory) tr("Buka folder", "Open folder") else tr("Lihat isi file", "Preview file"), color = TextPrimary) },
-                    leadingIcon = {
-                        Icon(if (item.isDirectory) Icons.Default.FolderOpen else Icons.Default.Description, contentDescription = null, tint = BurntOrange)
-                    },
-                    onClick = {
-                        menuExpanded = false
-                        onOpen()
-                    }
+                if (item.isDirectory) DropdownMenuItem(
+                    text = { Text(tr("Buka folder", "Open folder"), color = TextPrimary) },
+                    leadingIcon = { Icon(Icons.Default.FolderOpen, null, tint = BurntOrange) },
+                    onClick = { menuExpanded = false; onOpen() }
+                ) else DropdownMenuItem(
+                    text = { Text(tr("Download ke HP", "Download to device"), color = TextPrimary) },
+                    leadingIcon = { Icon(Icons.Default.SaveAlt, null, tint = TerminalCyan) },
+                    onClick = { menuExpanded = false; onDownload() }
                 )
                 DropdownMenuItem(
                     text = { Text(tr("Informasi file", "File information"), color = TextPrimary) },
                     leadingIcon = { Icon(Icons.Default.Info, null, tint = Mint) },
                     onClick = { menuExpanded = false; onInfo() }
                 )
-                if (!item.isDirectory) {
-                    DropdownMenuItem(
-                        text = { Text(tr("Download ke HP", "Download to device"), color = TextPrimary) },
-                        leadingIcon = {
-                            Icon(Icons.Default.SaveAlt, contentDescription = null, tint = TerminalCyan)
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onDownload()
-                        }
-                    )
-                }
+                if (onWorkspace != null && item.isDirectory && com.example.data.agent.validWorkspace(item.path)) DropdownMenuItem(
+                    text = { Text(tr("Jadikan folder kerja", "Set working folder"), color = TextPrimary) },
+                    leadingIcon = { Icon(Icons.Default.FolderOpen, null, tint = MaterialTheme.colorScheme.primary) },
+                    modifier = Modifier.testTag("file_workspace"),
+                    onClick = { menuExpanded = false; onWorkspace(item) }
+                )
+                if (onAsk != null) DropdownMenuItem(
+                    text = { Text(tr("Tanya AI", "Ask AI"), color = TextPrimary) },
+                    leadingIcon = { CompanionArt(Pal.Hermes, Modifier.size(28.dp)) },
+                    modifier = Modifier.testTag("file_ask_ai"),
+                    onClick = { menuExpanded = false; onAsk(item) }
+                )
                 DropdownMenuItem(
                     text = { Text(tr("Ganti nama", "Rename"), color = TextPrimary) },
                     leadingIcon = {

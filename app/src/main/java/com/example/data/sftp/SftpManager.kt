@@ -4,7 +4,10 @@ import com.example.data.model.ServerConfig
 import com.jcraft.jsch.ChannelSftp
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
-import com.jcraft.jsch.SftpProgressMonitor
+import com.example.data.transfer.UploadException
+import com.example.data.transfer.UploadIssue
+import com.example.data.transfer.uploadFolder
+import com.example.data.transfer.uploadName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
@@ -12,9 +15,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import com.jcraft.jsch.SftpException
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.text.SimpleDateFormat
@@ -54,14 +54,6 @@ data class FileSearchResult(
 )
 
 class SftpManager {
-
-    // JSch expands wildcard paths. Explicit file actions must always target the literal path.
-    private fun literalPath(path: String): String = buildString {
-        path.forEach { character ->
-            if (character == '\\' || character == '*' || character == '?') append('\\')
-            append(character)
-        }
-    }
 
     private var activeSession: Session? = null
     private var activeChannelSftp: ChannelSftp? = null
@@ -137,7 +129,7 @@ services:
         session.setPassword(config.sshPassword)
         session.userInfo = trust
         session.setConfig("StrictHostKeyChecking", "ask")
-        session.setTimeout(15_000)
+        com.example.data.ssh.SshConnectionPolicy.configure(session)
         try {
             session.connect(15000)
             val channel = session.openChannel("sftp") as ChannelSftp
@@ -289,20 +281,26 @@ services:
         }
     }
 
-    suspend fun downloadToStream(remotePath: String, output: OutputStream, config: ServerConfig): Result<Unit> =
+    suspend fun downloadToStream(remotePath: String, output: OutputStream, config: ServerConfig,
+                                 onBytes: (Long) -> Unit = {}): Result<Unit> =
         withContext(Dispatchers.IO) {
             try {
                 if (!config.isSshConfigured) {
-                    output.write(sandboxFileContents.getValue(remotePath).toByteArray(Charsets.UTF_8))
+                    val bytes = sandboxFileContents.getValue(remotePath).toByteArray(Charsets.UTF_8)
+                    output.write(bytes)
+                    onBytes(bytes.size.toLong())
                 } else {
                     val sftp = getConnectedSftp(config)
                     sftp.get(literalPath(remotePath)).use { input ->
                         val buffer = ByteArray(64 * 1024)
+                        var written = 0L
                         while (true) {
                             currentCoroutineContext().ensureActive()
                             val count = input.read(buffer)
                             if (count < 0) break
                             output.write(buffer, 0, count)
+                            written += count
+                            onBytes(written)
                         }
                     }
                 }
@@ -382,6 +380,9 @@ services:
         }
     }
 
+    internal suspend fun uploadTargets(directory: String, config: ServerConfig): Map<String, String?> =
+        withContext(Dispatchers.IO) { getConnectedSftp(config).uploadInventory(directory) }
+
     suspend fun uploadFile(
         parentPath: String,
         fileName: String,
@@ -389,61 +390,28 @@ services:
         config: ServerConfig,
         useSandbox: Boolean = false,
         totalBytes: Long = -1L,
+        replaceVersion: String? = null,
         onProgress: (Long) -> Unit = {}
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        val safeFileName = fileName
-            .substringAfterLast('/')
-            .substringAfterLast('\\')
-            .filterNot { it == '\u0000' }
-            .takeIf { it.isNotBlank() && it != "." && it != ".." }
-            ?: return@withContext Result.failure(IllegalArgumentException("Nama file tidak valid"))
-        val normalizedParent = parentPath.trim().trimEnd('/').ifBlank { "/" }
-        val targetPath = if (normalizedParent == "/") "/$safeFileName" else "$normalizedParent/$safeFileName"
-        if (useSandbox || !config.isSshConfigured) {
-            val bytes = inputStream.use { it.readBytes() }
-            val list = sandboxFiles.getOrPut(normalizedParent) { mutableListOf() }
-            list.removeAll { it.path == targetPath }
-            list.add(
-                RemoteFileItem(
-                    name = safeFileName,
-                    path = targetPath,
-                    isDirectory = false,
-                    sizeBytes = bytes.size.toLong(),
-                    permissions = "-rw-r--r--",
-                    modifiedTime = System.currentTimeMillis() / 1000
-                )
-            )
-            val contentPreview = try {
-                String(bytes, Charsets.UTF_8)
-            } catch (_: Exception) {
-                "[Binary File (${bytes.size} bytes)]"
-            }
-            sandboxFileContents[targetPath] = contentPreview
-            return@withContext Result.success(Unit)
-        }
-
         try {
-            val sftp = getConnectedSftp(config)
+            val safeFileName = uploadName(fileName)
+            val parent = uploadFolder(parentPath)
+            val target = "${parent.trimEnd('/')}/$safeFileName"
             inputStream.use { stream ->
-                var uploaded = 0L
-            sftp.put(stream, literalPath(targetPath), object : SftpProgressMonitor {
-                    override fun init(op: Int, src: String?, dest: String?, max: Long) {
-                        uploaded = 0L
-                        onProgress(0L)
-                    }
-                    override fun count(count: Long): Boolean {
-                        uploaded += count
-                        onProgress(uploaded)
-                        return true
-                    }
-                    override fun end() { onProgress(uploaded) }
-                }, ChannelSftp.OVERWRITE)
-                val remoteSize = sftp.stat(literalPath(targetPath)).size
-                check(remoteSize == uploaded && (totalBytes < 0 || uploaded == totalBytes)) {
-                    "Upload tidak lengkap: $uploaded byte terkirim, $remoteSize byte di server"
+                if (useSandbox || !config.isSshConfigured) {
+                    val list = sandboxFiles.getOrPut(parent) { mutableListOf() }
+                    if (list.any { it.path == target } || replaceVersion != null) throw UploadException(UploadIssue.DUPLICATE)
+                    val bytes = stream.readBytes()
+                    if (totalBytes >= 0 && bytes.size.toLong() != totalBytes) throw UploadException(UploadIssue.SIZE)
+                    list.add(RemoteFileItem(safeFileName, target, false, bytes.size.toLong(), "-rw-r--r--", System.currentTimeMillis() / 1000))
+                    sandboxFileContents[target] = String(bytes, Charsets.UTF_8)
+                } else {
+                    getConnectedSftp(config).uploadVerified(target, stream, totalBytes, replaceVersion, onProgress)
                 }
             }
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -505,59 +473,6 @@ services:
             }
             Result.success(Unit)
         } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
-
-    suspend fun readFileContent(
-        remotePath: String,
-        config: ServerConfig,
-        useSandbox: Boolean = false
-    ): Result<String> = withContext(Dispatchers.IO) {
-        if (useSandbox || !config.isSshConfigured) {
-            val content = sandboxFileContents[remotePath] ?: "[Konten file kosong atau binary]"
-            return@withContext Result.success(content)
-        }
-
-        try {
-            val sftp = getConnectedSftp(config)
-            val outputStream = ByteArrayOutputStream()
-            sftp.get(literalPath(remotePath)).use { FilePreview.copyBounded(it, outputStream, FilePreview.MAX_TEXT_BYTES) }
-            val content = FilePreview.decodeText(outputStream.toByteArray())
-            Result.success(content)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
-
-    suspend fun downloadToLocal(
-        remotePath: String,
-        targetFile: File,
-        config: ServerConfig,
-        useSandbox: Boolean = false,
-        maxBytes: Long = Long.MAX_VALUE
-    ): Result<File> = withContext(Dispatchers.IO) {
-        if (useSandbox || !config.isSshConfigured) {
-            val content = sandboxFileContents[remotePath] ?: "Sample file content downloaded from homeserver sandbox"
-            return@withContext try {
-                val bytes = content.toByteArray(Charsets.UTF_8)
-                require(bytes.size.toLong() <= maxBytes) { "File terlalu besar untuk preview." }
-                targetFile.writeBytes(bytes)
-                Result.success(targetFile)
-            } catch (e: Exception) {
-                targetFile.delete()
-                Result.failure(e)
-            }
-        }
-
-        try {
-            val sftp = getConnectedSftp(config)
-            FileOutputStream(targetFile).use { fos ->
-                sftp.get(literalPath(remotePath)).use { FilePreview.copyBounded(it, fos, maxBytes) }
-            }
-            Result.success(targetFile)
-        } catch (e: Exception) {
-            targetFile.delete()
             Result.failure(e)
         }
     }

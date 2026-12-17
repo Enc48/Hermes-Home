@@ -5,6 +5,12 @@ import androidx.compose.foundation.layout.aspectRatio
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.example.data.ssh.SshBackgroundPolicy
+import com.example.data.ssh.SshTerminalManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -87,7 +93,10 @@ import com.example.data.hermes.HermesApiClient
 import com.example.data.security.BiometricAuthHelper
 import com.example.data.security.EncryptedStorage
 import com.example.data.sftp.SftpManager
+import com.example.data.ssh.SshNotifications
+import com.example.data.ssh.SshSessionHost
 import com.example.data.ssh.TerminalConnectionState
+import com.example.data.ssh.terminalStatus
 import com.example.data.worker.ServerHealthWorker
 import com.example.ui.files.FilesScreen
 import com.example.ui.hermes.HermesChatScreen
@@ -103,7 +112,6 @@ import com.example.ui.theme.IsDarkAppearance
 import com.example.ui.theme.resolveDarkAppearance
 import kotlinx.coroutines.launch
 import com.example.ui.i18n.tr
-import androidx.compose.animation.core.updateTransition
 import com.example.ui.navigation.LiquidGlassBottomNav
 import com.example.ui.navigation.navigationPage
 import com.example.ui.navigation.rememberNavigationAnimationsEnabled
@@ -119,6 +127,37 @@ enum class AppTab(val title: String, val icon: ImageVector, val tag: String) {
 
 class MainActivity : androidx.appcompat.app.AppCompatActivity() {
     internal var reviewUpdate by mutableStateOf(false)
+    internal var openChat by mutableStateOf(false)
+    internal var terminalAction by mutableStateOf<String?>(null)
+
+    private fun acceptTerminalAction(action: String?) {
+        terminalAction = action?.takeIf { it == SshNotifications.OPEN || it == SshNotifications.CONFIRM_DISCONNECT }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("pending_terminal_action", terminalAction)
+        outState.putBoolean("pending_chat", openChat)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        SshSessionHost.activityStarted()
+        com.example.data.hermes.ChatReplies.shared.foreground()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        SshSessionHost.refreshOwner(applicationContext)
+    }
+
+    override fun onStop() {
+        if (SshSessionHost.activityStopped(applicationContext, isChangingConfigurations)) {
+            com.example.data.hermes.ChatReplies.shared.background(applicationContext)
+        }
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val themeMode = getSharedPreferences("hermes_app_preferences", MODE_PRIVATE).getString("theme_mode", "system") ?: "system"
         delegate.localNightMode = when (themeMode) {
@@ -128,6 +167,8 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
         }
         super.onCreate(savedInstanceState)
         reviewUpdate = savedInstanceState == null && intent.action == com.example.data.update.UpdateStatus.ACTION
+        openChat = savedInstanceState?.getBoolean("pending_chat") ?: (intent.action == com.example.data.hermes.ChatReplyService.OPEN)
+        acceptTerminalAction(if (savedInstanceState == null) intent.action else savedInstanceState.getString("pending_terminal_action"))
         val language = getSharedPreferences("hermes_app_preferences", MODE_PRIVATE).getString("app_language", "id") ?: "id"
         val wanted = androidx.core.os.LocaleListCompat.forLanguageTags(if (language == "system") "" else language)
         if (androidx.appcompat.app.AppCompatDelegate.getApplicationLocales() != wanted) androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(wanted)
@@ -153,7 +194,10 @@ class MainActivity : androidx.appcompat.app.AppCompatActivity() {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
+        openChat = intent.action == com.example.data.hermes.ChatReplyService.OPEN
+        acceptTerminalAction(intent.action)
         if (intent.action == com.example.data.update.UpdateStatus.ACTION) reviewUpdate = true
+        else if (terminalAction != null || openChat) reviewUpdate = false
         setIntent(intent)
         com.example.data.transfer.TransferNavigation.accept(intent, this)
     }
@@ -188,7 +232,8 @@ fun TailHarnessApp(activity: androidx.fragment.app.FragmentActivity? = null) {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    if (isVaultUnlocked) MainContentScreen() else VaultLockScreen {
+    var returnToChat by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (isVaultUnlocked) MainContentScreen(returnToChat) { returnToChat = it } else VaultLockScreen {
             if (activity == null) isVaultUnlocked = true
             else BiometricAuthHelper.showBiometricPrompt(
                 activity,
@@ -257,7 +302,7 @@ fun VaultLockScreen(onUnlockRequested: () -> Unit) {
 }
 
 @Composable
-fun MainContentScreen() {
+fun MainContentScreen(returnToChat: Boolean = false, onChatVisible: (Boolean) -> Unit = {}) {
     val trustRequest by com.example.data.security.SshTrust.pending.collectAsState()
     trustRequest?.let { request ->
         AlertDialog(
@@ -297,10 +342,10 @@ fun MainContentScreen() {
     val hermesClient by remember { lazy { HermesApiClient() } }
     val hermesMessages = remember { mutableStateListOf<ChatMessage>() }
 
-    var selectedTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(AppTab.TERMINAL) }
+    var selectedTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(if (returnToChat) AppTab.HERMES else AppTab.TERMINAL) }
+    LaunchedEffect(selectedTab) { onChatVisible(selectedTab == AppTab.HERMES) }
     val navigationAnimations = rememberNavigationAnimationsEnabled()
     var commandToReview by remember { mutableStateOf<com.example.data.model.CustomSnippet?>(null) }
-    val pageTransition = updateTransition(selectedTab, label = "main-tab-pages")
     var settingsSection by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("app") }
     var settingsOrigin by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<AppTab?>(null) }
     var providerToConfigure by remember { mutableStateOf<com.example.data.model.LlmProvider?>(null) }
@@ -323,7 +368,15 @@ fun MainContentScreen() {
             openSettingsDetail("updates")
         }
     }
-    offer?.takeUnless { reviewUpdate }?.let { release ->
+    LaunchedEffect(hostActivity?.openChat) {
+        if (hostActivity?.openChat == true) {
+            hostActivity.openChat = false
+            offer = null
+            selectedTab = AppTab.HERMES
+        }
+    }
+    val terminalAction = hostActivity?.terminalAction
+    offer?.takeUnless { reviewUpdate || terminalAction != null }?.let { release ->
         fun dismiss() { updates.reviewed(context, release); offer = null }
         AlertDialog(onDismissRequest = ::dismiss, shape = com.example.ui.components.PanelShape,
             title = { Text(tr("Pembaruan tersedia", "Update available")) },
@@ -340,8 +393,31 @@ fun MainContentScreen() {
         androidx.compose.runtime.derivedStateOf { imeInsets.getBottom(density) > 0 }
     }
     val terminalActive = selectedTab == AppTab.TERMINAL
+    if (hostActivity != null && (terminalActive || selectedTab == AppTab.HERMES) && terminalAction == null && trustRequest == null && offer == null) {
+        RequestConnectionNotifications(terminalManager, terminalActive)
+    }
     var terminalExpanded by remember { mutableStateOf(false) }
     var openTerminal by remember { mutableStateOf(0) }
+    // MainContentScreen only exists after the vault has been unlocked. An intent alone
+    // never disconnects anything, even when sent directly to the exported activity.
+    LaunchedEffect(terminalAction) {
+        if (terminalAction != null) {
+            offer = null
+            selectedTab = AppTab.TERMINAL
+            terminalManager.selectRunningTerminal()
+            openTerminal++
+            if (terminalAction == SshNotifications.OPEN || !terminalManager.sessions.value.terminalStatus().hasSsh) {
+                hostActivity?.terminalAction = null
+            }
+        }
+    }
+    if (terminalAction == SshNotifications.CONFIRM_DISCONNECT) {
+        fun dismissDisconnect() { hostActivity?.terminalAction = null }
+        com.example.ui.terminal.DisconnectSshDialog(::dismissDisconnect) {
+            dismissDisconnect()
+            terminalManager.disconnectRemoteSessions()
+        }
+    }
     val darkAppearance = IsDarkAppearance
     var navigationHeight by remember { mutableStateOf(84.dp) }
     val activity = context as? androidx.activity.ComponentActivity
@@ -362,8 +438,8 @@ fun MainContentScreen() {
         val active = terminalManager.ensureActiveSession()
         openTerminal++
         selectedTab = AppTab.TERMINAL
-        if (active.isLocal) {
-            // Local commands always go through the editor. Never start a phone shell from Chat.
+        if (active.isLocal || active.usesTmux) {
+            // A tmux pane can be running an interactive program. Always open the editor.
             commandToReview = com.example.data.model.CustomSnippet(name = "Hermes", command = command)
             return@send
         }
@@ -372,18 +448,17 @@ fun MainContentScreen() {
                 val target = active.lastConfig ?: serverConfig
                 if (target.isSshConfigured) active.connect(target) else return@launch
             }
-            val connected = withTimeoutOrNull(20_000) {
-                active.connectionState.first { it is TerminalConnectionState.Connected || it is TerminalConnectionState.Error }
-            }
-            if (connected is TerminalConnectionState.Connected) {
-                active.sendCommand(command)
+            val sent = withTimeoutOrNull(20_000) { active.sendWhenConnected(command) }
+            if (sent == true) {
                 Toast.makeText(context, "Perintah dikirim ke Terminal", Toast.LENGTH_SHORT).show()
             } else Toast.makeText(context, "Perintah belum dikirim. Periksa koneksi terminal.", Toast.LENGTH_LONG).show()
         }
     }
 
     // Keep the preview in memory until the user reviews the destination and presses Send.
-    var chatFile by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val currentProfile = remember(profileRevision) { encryptedStorage.getActiveProfileId() }
+    var requestedFolder by remember(currentProfile, serverConfig) { mutableStateOf<String?>(null) }
+    var chatFile by remember(currentProfile, serverConfig.sshHost, serverConfig.sshUser, serverConfig.sshPort) { mutableStateOf<Pair<String, String>?>(null) }
     val handleAskHermesAboutFile: (String, String) -> Unit = { name, content ->
         chatFile = name to content
         selectedTab = AppTab.HERMES
@@ -407,7 +482,7 @@ fun MainContentScreen() {
         ) {
             Box(Modifier.fillMaxSize()) {
             if (rememberVisited(AppTab.HOME, selectedTab)) CompanionPage(navigationAnimations && selectedTab == AppTab.HOME, Modifier.fillMaxSize()
-                .navigationPage(AppTab.HOME, pageTransition, navigationAnimations)
+                .navigationPage(AppTab.HOME, selectedTab)
                 .navigationContentPadding(navigationHeight, WindowInsets.ime)) {
                 HomeScreen(terminalManager, serverConfig, encryptedStorage, selectedTab == AppTab.HOME,
                     onSettings = { openSettingsDetail("connection") },
@@ -417,7 +492,7 @@ fun MainContentScreen() {
             CompanionPage(navigationAnimations && selectedTab == AppTab.TERMINAL,
                 modifier = Modifier
                     .fillMaxSize()
-                    .navigationPage(AppTab.TERMINAL, pageTransition, navigationAnimations)
+                    .navigationPage(AppTab.TERMINAL, selectedTab)
                     .background(if (terminalExpanded) com.example.ui.terminal.ShellCanvas else NavyDarkBackground)
                     .then(if (terminalExpanded) Modifier.windowInsetsPadding(WindowInsets.ime).navigationBarsPadding()
                           else Modifier.navigationContentPadding(navigationHeight, WindowInsets.ime))
@@ -442,7 +517,7 @@ fun MainContentScreen() {
             if (rememberVisited(AppTab.FILES, selectedTab)) CompanionPage(navigationAnimations && selectedTab == AppTab.FILES,
                 modifier = Modifier
                     .fillMaxSize()
-                    .navigationPage(AppTab.FILES, pageTransition, navigationAnimations)
+                    .navigationPage(AppTab.FILES, selectedTab)
                     .background(NavyDarkBackground)
                     .windowInsetsPadding(WindowInsets.ime)
             ) {
@@ -452,6 +527,7 @@ fun MainContentScreen() {
                     sftpManager = sftpManager,
                     serverConfig = serverConfig,
                     onAskHermesAboutFile = handleAskHermesAboutFile,
+                    onWorkingFolder = { path -> requestedFolder = path; selectedTab = AppTab.HERMES },
                     onOpenSettings = { openSettingsDetail("ssh") },
                     isTabActive = (selectedTab == AppTab.FILES),
                     preferencesStore = preferencesStore,
@@ -462,6 +538,7 @@ fun MainContentScreen() {
                         encryptedStorage.loadProfiles().firstOrNull { it.id == profileId }?.let { profile ->
                             encryptedStorage.setActiveProfileId(profile.id)
                             serverConfig = profile.config
+                            profileRevision++
                             profile.config
                         }
                     }
@@ -471,11 +548,13 @@ fun MainContentScreen() {
             if (rememberVisited(AppTab.HERMES, selectedTab)) CompanionPage(navigationAnimations && selectedTab == AppTab.HERMES,
                 modifier = Modifier
                     .fillMaxSize()
-                    .navigationPage(AppTab.HERMES, pageTransition, navigationAnimations)
+                    .navigationPage(AppTab.HERMES, selectedTab)
                     .background(NavyDarkBackground)
                     .navigationContentPadding(navigationHeight, WindowInsets.ime)
             ) {
                 HermesChatScreen(
+                    profileId = currentProfile,
+                    profileRevision = profileRevision,
                     hermesClient = hermesClient,
                     serverConfig = serverConfig,
                     sshTerminalManager = terminalManager,
@@ -487,10 +566,14 @@ fun MainContentScreen() {
                     onExecuteInTerminal = handleExecuteInTerminal,
                     messages = hermesMessages,
                     attachment = chatFile,
+                    folderRequest = requestedFolder,
+                    onFolderHandled = { requestedFolder = null },
                     onRemoveAttachment = { chatFile = null },
                     isTabActive = selectedTab == AppTab.HERMES,
                     preferences = preferences,
                     onOpenSettings = { openSettingsDetail("chat") },
+                    onUsage = { openSettingsDetail("usage") },
+                    onOpenServerProfiles = { openSettingsDetail(if (serverConfig.isSshConfigured) "connection" else "ssh") },
                     onOpenConnectionSettings = { openSettingsDetail("provider") },
                     onConfigureProvider = { providerToConfigure = it; openSettingsDetail("provider") },
                     onPreferencesUpdated = preferencesStore::update
@@ -500,7 +583,7 @@ fun MainContentScreen() {
             if (rememberVisited(AppTab.SETTINGS, selectedTab)) CompanionPage(navigationAnimations && selectedTab == AppTab.SETTINGS,
                 modifier = Modifier
                     .fillMaxSize()
-                    .navigationPage(AppTab.SETTINGS, pageTransition, navigationAnimations)
+                    .navigationPage(AppTab.SETTINGS, selectedTab)
                     .background(NavyDarkBackground)
                     .windowInsetsPadding(WindowInsets.ime)
             ) {
@@ -538,6 +621,34 @@ fun MainContentScreen() {
                     navigationHeight = with(density) { size.height.toDp() }
                 }
             )
+        }
+    }
+}
+
+// Only ask once, after a user-started connection or chat transfer while unlocked.
+@Composable
+private fun RequestConnectionNotifications(manager: SshTerminalManager, terminal: Boolean) {
+    if (android.os.Build.VERSION.SDK_INT < 33) return
+    val context = LocalContext.current
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) SshSessionHost.refreshOwner(context)
+    }
+    LaunchedEffect(manager, lifecycle, terminal) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (!SshNotifications.needsPermission(context) || SshBackgroundPolicy.askedForNotifications(context)) {
+                return@repeatOnLifecycle
+            }
+            if (!terminal) com.example.data.hermes.ChatReplies.shared.running.first { turn ->
+                turn != null && (turn.agentId == null || SshBackgroundPolicy.keepConnected(context))
+            } else manager.connectionState.first { state ->
+                state is TerminalConnectionState.Connected && !manager.activeSession.value.isLocal &&
+                    manager.activeSession.value.connectionState.value == state && SshBackgroundPolicy.keepConnected(context)
+            }
+            if (SshNotifications.needsPermission(context) && !SshBackgroundPolicy.askedForNotifications(context)) {
+                SshBackgroundPolicy.markNotificationsAsked(context)
+                launcher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
     }
 }

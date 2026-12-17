@@ -1,5 +1,6 @@
 package com.example.ui.terminal
 
+import com.example.R
 import com.example.ui.components.*
 import android.view.KeyEvent
 import androidx.compose.foundation.*
@@ -15,7 +16,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
@@ -52,31 +52,42 @@ private fun KeyCap(label: String, modifier: Modifier, active: Boolean = false, f
 }
 
 @Composable
-internal fun ShortcutStrip(extra: Boolean, ctrl: Boolean, alt: Boolean, onCtrl: () -> Unit, onAlt: () -> Unit,
-    send: (Int) -> Unit, reverseTab: () -> Unit, interrupt: () -> Unit, menu: () -> Unit,
-    compose: () -> Unit, paste: () -> Unit, search: () -> Unit, searching: Boolean, snippets: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(52.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
+internal fun ShortcutStrip(order: List<TerminalShortcut>, extra: Boolean, ctrl: Boolean, alt: Boolean,
+    onCtrl: () -> Unit, onAlt: () -> Unit, send: (Int) -> Unit, reverseTab: () -> Unit, interrupt: () -> Unit,
+    menu: () -> Unit, compose: () -> Unit, paste: () -> Unit, search: () -> Unit, searching: Boolean, snippets: () -> Unit) {
+    val scroll = key(order, extra) { rememberScrollState() }
+    Row(Modifier.fillMaxWidth().height(52.dp).horizontalScroll(scroll).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        IconButton(menu) { Icon(Icons.Default.MoreHoriz, tr("Menu terminal", "Terminal menu"), tint = ShellAccent) }
-        IconButton(compose) { Icon(Icons.Default.Edit, tr("Susun perintah", "Compose command"), tint = ShellAccent, modifier = Modifier.size(19.dp)) }
-        IconButton(paste) { Icon(Icons.Default.ContentPaste, tr("Tempel", "Paste"), tint = ShellAccent, modifier = Modifier.size(19.dp)) }
-        IconButton(search) { Icon(if (searching) Icons.Default.Refresh else Icons.Default.Search,
-            if (searching) tr("Perbarui pencarian", "Refresh search") else tr("Cari output", "Search output"), tint = ShellAccent, modifier = Modifier.size(21.dp)) }
-        if (extra) {
-            KeyCap("Shift+Tab", Modifier, flat = true, action = reverseTab)
-            KeyCap("Ctrl", Modifier, ctrl, true, onCtrl)
-            KeyCap("Esc", Modifier, flat = true) { send(KeyEvent.KEYCODE_ESCAPE) }
-            arrows.forEach { (label, code) -> KeyCap(label, Modifier, flat = true) { send(code) } }
-            KeyCap("Alt", Modifier, alt, true, onAlt)
-            KeyCap("Tab", Modifier, flat = true) { send(KeyEvent.KEYCODE_TAB) }
+        for (shortcut in order) {
+            if (shortcut.extra && !extra) continue
+            val action: () -> Unit = when (shortcut) {
+                TerminalShortcut.MENU -> menu
+                TerminalShortcut.COMPOSE -> compose
+                TerminalShortcut.PASTE -> paste
+                TerminalShortcut.SEARCH -> search
+                TerminalShortcut.SNIPPETS -> snippets
+                TerminalShortcut.REVERSE_TAB -> reverseTab
+                TerminalShortcut.CTRL -> onCtrl
+                TerminalShortcut.ALT -> onAlt
+                TerminalShortcut.INTERRUPT -> interrupt
+                else -> ({ send(checkNotNull(shortcut.code)) })
+            }
+            val tag = Modifier.testTag(if (shortcut == TerminalShortcut.SNIPPETS) "terminal_snippets" else "shortcut_${shortcut.id}")
+            val icon = shortcut.icon(searching)
+            if (icon != null) {
+                IconButton(action, tag) {
+                    Icon(icon, shortcut.label(searching), tint = ShellAccent, modifier = Modifier.size(21.dp))
+                }
+            } else {
+                val active = (shortcut == TerminalShortcut.CTRL && ctrl) || (shortcut == TerminalShortcut.ALT && alt)
+                KeyCap(checkNotNull(shortcut.keyLabel), tag, active, flat = true, action = action)
+            }
         }
-        KeyCap("Ctrl+C", Modifier, flat = true, action = interrupt)
-        IconButton(snippets, Modifier.testTag("terminal_snippets")) { Icon(Icons.Default.DataObject, tr("Perintah tersimpan", "Saved commands"), tint = ShellAccent) }
     }
 }
 
 @Composable
-internal fun ToolTray(tool: Tool, onSelect: (Tool) -> Unit, onKeyboard: () -> Unit,
+internal fun ToolTray(tool: Tool, onSelect: (Tool) -> Unit, onKeyboard: () -> Unit, onEdit: () -> Unit,
                       content: @Composable () -> Unit) {
     // Measure with the keyboard insets, without recomposing the canvas on every IME frame.
     Column(Modifier.fillMaxWidth().layout { measurable, constraints ->
@@ -88,20 +99,23 @@ internal fun ToolTray(tool: Tool, onSelect: (Tool) -> Unit, onKeyboard: () -> Un
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp)) { content() }
         HorizontalDivider(color = ShellKey)
         Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-            @Composable fun RowScope.tab(page: Tool, icon: ImageVector, label: String) {
+            @Composable fun RowScope.tab(page: Tool, @androidx.annotation.DrawableRes icon: Int, label: String) {
                 val active = tool == page
                 IconButton({ onSelect(page) }, Modifier.weight(1f).semantics { selected = active }.testTag("tool_${page.name.lowercase()}")) {
                     Box(Modifier.size(44.dp, 38.dp).background(if (active) ShellSelected else Color.Transparent, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                        Icon(icon, label, tint = if (active) ShellAccent else ShellMuted, modifier = Modifier.size(21.dp))
+                        MiniArt(icon, label, if (active) 29 else 26)
                     }
                 }
             }
-            tab(Tool.KEYS, Icons.Default.GridView, tr("Pintasan", "Shortcuts"))
-            tab(Tool.SNIPPETS, Icons.Default.DataObject, tr("Perintah tersimpan", "Saved commands"))
-            tab(Tool.HISTORY, Icons.Default.History, tr("Riwayat", "History"))
-            tab(Tool.APPEARANCE, Icons.Default.Palette, tr("Tampilan", "Appearance"))
+            tab(Tool.KEYS, R.drawable.pal_keys, tr("Pintasan", "Shortcuts"))
+            tab(Tool.SNIPPETS, R.drawable.pal_braces, tr("Perintah tersimpan", "Saved commands"))
+            tab(Tool.HISTORY, R.drawable.pal_history, tr("Riwayat", "History"))
+            tab(Tool.APPEARANCE, R.drawable.pal_paint, tr("Tampilan", "Appearance"))
+            IconButton(onEdit, Modifier.weight(1f).testTag("edit_shortcuts_tab")) {
+                MiniArt(R.drawable.pal_tune, tr("Atur pintasan", "Edit shortcuts"), 26)
+            }
             Box(Modifier.width(1.dp).height(22.dp).background(ShellKey))
-            IconButton(onKeyboard, Modifier.weight(1f)) { Icon(Icons.Default.Keyboard, tr("Ketik di terminal", "Type in terminal"), tint = ShellMuted) }
+            IconButton(onKeyboard, Modifier.weight(1f)) { MiniArt(R.drawable.pal_keyboard, tr("Ketik di terminal", "Type in terminal")) }
         }
     }
 }
@@ -136,11 +150,11 @@ internal fun TerminalAppearance(prefs: AppPreferences, update: (AppPreferences) 
         Row(verticalAlignment = Alignment.CenterVertically) {
             val size = prefs.terminalFontSize
             IconButton({ update(prefs.copy(terminalFontSize = size - 1)) }, Modifier.testTag("deck_smaller"), enabled = size > 10) {
-                Icon(Icons.Default.Remove, tr("Perkecil huruf", "Smaller text"), tint = if (size > 10) ShellInk else ShellMuted)
+                Icon(Icons.Default.Remove, tr("Perkecil huruf", "Smaller text"), tint = if (size > 10) ShellAccent else ShellMuted)
             }
             Text("$size sp", fontSize = 13.sp, color = ShellInk, fontWeight = FontWeight.Bold)
             IconButton({ update(prefs.copy(terminalFontSize = size + 1)) }, Modifier.testTag("deck_larger"), enabled = size < 24) {
-                Icon(Icons.Default.Add, tr("Perbesar huruf", "Larger text"), tint = if (size < 24) ShellInk else ShellMuted)
+                Icon(Icons.Default.Add, tr("Perbesar huruf", "Larger text"), tint = if (size < 24) ShellAccent else ShellMuted)
             }
             Box(Modifier.weight(1f)) {
                 var expanded by remember { mutableStateOf(false) }
@@ -152,7 +166,7 @@ internal fun TerminalAppearance(prefs: AppPreferences, update: (AppPreferences) 
                 }
                 DropdownMenu(expanded, { expanded = false }) {
                     listOf("jetbrains" to "JetBrains Mono", "fira" to "Fira Code").forEach { (id, name) ->
-                        DropdownMenuItem(text = { Text(name) }, trailingIcon = { if (id == prefs.terminalFont) Icon(Icons.Default.Check, null) },
+                        DropdownMenuItem(text = { Text(name) }, trailingIcon = { if (id == prefs.terminalFont) Icon(Icons.Default.Check, null, tint = ShellAccent) },
                             onClick = { expanded = false; update(prefs.copy(terminalFont = id)) })
                     }
                 }
@@ -192,12 +206,12 @@ internal fun SnippetTray(snippets: List<CustomSnippet>, onReview: (CustomSnippet
             OutlinedTextField(query, { query = it }, shape = FieldShape,
                 placeholder = { Text(tr("Cari perintah", "Search commands"), fontSize = 14.sp) },
                 colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = ShellKey, unfocusedContainerColor = ShellKey),
-                singleLine = true, modifier = Modifier.weight(1f).testTag("snippet_search"), leadingIcon = { Icon(Icons.Default.Search, null) },
+                singleLine = true, modifier = Modifier.weight(1f).testTag("snippet_search"), leadingIcon = { MiniArt(R.drawable.pal_search, size = 24) },
                 trailingIcon = if (query.isEmpty()) null else ({
-                    IconButton({ query = "" }) { Icon(Icons.Default.Close, tr("Hapus pencarian", "Clear search")) }
+                    IconButton({ query = "" }) { Icon(Icons.Default.Close, tr("Hapus pencarian", "Clear search"), tint = ShellTheme.error) }
                 }))
             FilledIconButton({ onEdit(null) }, Modifier.size(50.dp).springPress().testTag("add_terminal_snippet"), shape = FieldShape) {
-                Icon(Icons.Default.Add, tr("Tambah perintah", "Add command"))
+                MiniArt(R.drawable.pal_plus, tr("Tambah perintah", "Add command"))
             }
         }
         if (filtered.isEmpty()) Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),

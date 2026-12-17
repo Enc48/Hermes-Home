@@ -53,12 +53,20 @@ internal fun HomeScreen(
     val owner = LocalLifecycleOwner.current
     var refresh by remember { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(false) }
-    var metrics by remember(session, connection, active) { mutableStateOf<ServerMetrics?>(null) }
-    var updated by remember(session, connection, active) { mutableStateOf(0L) }
-    var failed by remember(session, connection, active) { mutableStateOf(false) }
-    LaunchedEffect(session, connection, active, owner, refresh) {
+    var metrics by remember(session, connection, target) { mutableStateOf<ServerMetrics?>(null) }
+    var updated by remember(session, connection, target) { mutableStateOf(0L) }
+    var failed by remember(session, connection, target) { mutableStateOf(false) }
+    var handledRefresh by remember { mutableIntStateOf(0) }
+    LaunchedEffect(session, connection, target, active, owner, refresh) {
         if (!active || !connected) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            if (handledRefresh == refresh) {
+                // Don't start an SSH channel for a passing tab tap. Keep the
+                // current sample for its normal interval when coming back.
+                val age = System.currentTimeMillis() - updated
+                delay(if (metrics != null && age in 0L..10_000L) 10_000L - age else 200L)
+            }
+            handledRefresh = refresh
             while (true) {
                 loading = true
                 try {
@@ -83,7 +91,7 @@ internal fun HomeScreen(
     HomeLayout(host, onSettings, if (connected) ({ refresh++ }) else null, loading) {
         if (connected) {
             ServerOverview(metrics, updated, failed, onRefresh = { refresh++ }, onTerminal = { onTerminal(null) }) {
-                if (active) key(session, connection) { DockerPanel(session, refresh) }
+                key(session, connection, target) { DockerPanel(session, refresh, active) }
             }
         } else {
             val connecting = connection is TerminalConnectionState.Connecting
@@ -179,8 +187,8 @@ private fun Services(vault: EncryptedStorage, target: ServerConfig) {
                     if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     ListItem(headlineContent = { Text(link.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         supportingContent = { Text(address ?: "—", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingContent = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) },
-                        trailingContent = { IconButton(onClick = { editing = link }) { Icon(Icons.Default.Edit, tr("Ubah ${link.name}", "Edit ${link.name}")) } },
+                        leadingContent = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null, tint = com.example.ui.components.Mint) },
+                        trailingContent = { IconButton(onClick = { editing = link }) { Icon(Icons.Default.Edit, tr("Ubah ${link.name}", "Edit ${link.name}"), tint = com.example.ui.components.Gold) } },
                         modifier = Modifier.clickable {
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(requireNotNull(address)))) }
                                 .onFailure { Toast.makeText(context, openError, Toast.LENGTH_SHORT).show() }
@@ -218,7 +226,7 @@ private fun Services(vault: EncryptedStorage, target: ServerConfig) {
                             modifier = Modifier.weight(1f).springPress().semantics { selected = chosen }) {
                             Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
-                                if (chosen) Icon(Icons.Default.CheckCircle, null, Modifier.size(18.dp))
+                                if (chosen) Icon(Icons.Default.CheckCircle, null, Modifier.size(18.dp), tint = com.example.ui.components.Mint)
                                 Text(if (https) "HTTPS" else "HTTP", fontWeight = FontWeight.Bold)
                             }
                         }

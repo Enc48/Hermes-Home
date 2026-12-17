@@ -26,7 +26,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import com.example.data.preferences.AppPreferences
+import com.example.data.ssh.SshBackgroundPolicy
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.R
@@ -115,6 +117,7 @@ internal fun TerminalPreferences(value: AppPreferences, onChange: (AppPreference
         }
         Text(tr("Cubit layar untuk mengubah ukuran huruf. Tahan teks untuk memilihnya.", "Pinch to resize text. Touch and hold to select it."),
             Modifier.padding(horizontal = 4.dp), color = TextSecondary, style = MaterialTheme.typography.bodySmall)
+        SshPreferences()
     }
 }
 
@@ -162,6 +165,7 @@ internal fun ChatPreferences(value: AppPreferences, onChange: (AppPreferences) -
 
 @Composable
 internal fun ResetPreferences(onChange: (AppPreferences) -> Unit) {
+    val context = LocalContext.current
     var confirm by remember { mutableStateOf(false) }
     TextButton(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth().testTag("reset_app_preferences")) {
         Text(tr("Pulihkan pengaturan aplikasi", "Reset app preferences"), color = MaterialTheme.colorScheme.error)
@@ -170,7 +174,7 @@ internal fun ResetPreferences(onChange: (AppPreferences) -> Unit) {
         title = { Text(tr("Pulihkan pengaturan?", "Reset preferences?")) },
         text = { Text(tr("Preferensi aplikasi akan kembali ke nilai awal. Profil server dan riwayat chat tetap ada.",
             "Restore app defaults without deleting server profiles or chat history.")) },
-        confirmButton = { TextButton(onClick = { confirm = false; onChange(AppPreferences()); AppLanguage.apply("id") },
+        confirmButton = { TextButton(onClick = { confirm = false; SshBackgroundPolicy.reset(context); onChange(AppPreferences()); AppLanguage.apply("id") },
             modifier = Modifier.testTag("confirm_reset")) { Text(tr("Pulihkan", "Reset")) } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text(tr("Batal", "Cancel")) } })
 }
@@ -192,7 +196,7 @@ private fun FontSizeControl(label: String, size: Int, range: IntRange, tag: Stri
 }
 
 @Composable
-private fun PreferenceSwitch(title: String, summary: String, checked: Boolean, tag: String, onChange: (Boolean) -> Unit) {
+internal fun PreferenceSwitch(title: String, summary: String, checked: Boolean, tag: String, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().springPress().toggleable(checked, role = Role.Switch, onValueChange = onChange).testTag(tag)
         .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {

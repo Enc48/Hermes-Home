@@ -12,6 +12,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.example.data.model.ServerConfig
+import com.example.data.hermes.effortLevels
 import com.example.ui.hermes.ModelPickerDialog
 import com.example.ui.navigation.LiquidGlassBottomNav
 import com.example.ui.theme.MyApplicationTheme
@@ -33,6 +34,52 @@ import javax.imageio.ImageIO
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ModelPickerTest {
     @get:Rule val compose = createComposeRule()
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Config(sdk = [34], qualifiers = "w439dp-h1000dp-xhdpi")
+    @Test fun reasoningPreferenceAndStarsStaySeparateFromSelectingAModel() {
+        val prefs = mutableStateOf(com.example.data.preferences.AppPreferences())
+        val config = ServerConfig(hermesProvider = "openai", hermesModel = "gpt-5", hermesBaseUrl = "https://example.org/v1")
+        val models = listOf("gpt-5") + List(14) { "example-model-${it + 1}" }
+        var applied = false
+        compose.setContent { MyApplicationTheme(darkTheme = true) {
+            com.example.ui.hermes.ChatModelPicker(config, "", { applied = true }, {}, {}, options = { current ->
+                com.example.ui.hermes.ModelPreferenceRows(prefs.value, { prefs.value = it },
+                    current.effortLevels(null))
+            }, loadModels = { Result.success(models) })
+        } }
+        compose.onNodeWithText("Penalaran").performClick()
+        compose.onNodeWithText("High").performClick()
+        compose.onNodeWithTag("favorite_example-model-1").performClick().assertIsOn()
+        compose.runOnIdle { assertEquals("high", prefs.value.chatEffort); assertFalse(applied) }
+        compose.onNodeWithTag("model_option_gpt-5").assertIsSelected()
+        compose.onNodeWithTag("model_picker").captureRoboImage("build/outputs/model-picker-fix/screenshots/chat-dark.png",
+            roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
+        compose.onNodeWithTag("model_option_example-model-1").performClick()
+        assertTrue(applied)
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Config(sdk = [34], qualifiers = "w439dp-h1000dp-xhdpi")
+    @Test fun geminiCatalogPrefixKeepsEffortAvailableAlongsideApproval() {
+        val prefs = mutableStateOf(com.example.data.preferences.AppPreferences())
+        val target = ServerConfig(hermesProvider = "google", hermesModel = "models/gemini-3.5-flash")
+        val models = listOf(target.hermesModel) + List(12) { "models/example-${it + 1}" }
+        compose.setContent { MyApplicationTheme(darkTheme = true) {
+            com.example.ui.hermes.ChatModelPicker(target, "", { error("Unexpected model change") }, {}, {}, options = { current ->
+                com.example.ui.hermes.ModelPreferenceRows(prefs.value, { prefs.value = it }, current.effortLevels(null))
+            }, loadModels = { Result.success(models) })
+        } }
+        compose.onNodeWithTag("model_option_${target.hermesModel}").assertIsSelected().assertTextContains("gemini-3.5-flash")
+        compose.onNodeWithTag("model_effort").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("effort_high").performClick()
+        compose.onNodeWithTag("model_effort").assertTextContains("High")
+        compose.onNodeWithTag("model_approval").assertIsDisplayed()
+        assertEquals("high", prefs.value.chatEffort)
+        assertEquals("", prefs.value.agentEffort)
+        compose.onNodeWithTag("model_picker").captureRoboImage("build/outputs/model-picker-fix/screenshots/gemini-dark.png",
+            roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
+    }
 
     @Test fun lightPickerKeepsItsWindowAndSearchFixedAtBothScrollLimits() = checkPicker(false)
 

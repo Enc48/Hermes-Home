@@ -97,7 +97,16 @@ internal fun rememberGreeting(pal: Pal, event: Any?, greet: Boolean): Animatable
 internal fun CompanionArt(pal: Pal, modifier: Modifier, event: Any? = Unit, greet: Boolean = true) {
     val dark = IsDarkAppearance
     val part = if (dark) pal.part else pal.lightPart
-    val lift = rememberGreeting(pal, event, greet)
+    if (!greet) {
+        // Static list illustrations need neither animation coroutines nor render layers.
+        Box(modifier) {
+            Image(painterResource(if (dark) pal.base else pal.light), null, Modifier.matchParentSize())
+            if (part != 0) Image(painterResource(part), null, Modifier.matchParentSize())
+            if (pal == Pal.Folder) Image(painterResource(R.drawable.pal_pocket), null, Modifier.matchParentSize())
+        }
+        return
+    }
+    val lift = rememberGreeting(pal, event, true)
     Box(modifier.graphicsLayer {
         rotationZ = lift.value * when (pal) {
             Pal.Guard -> 0f
