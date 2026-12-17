@@ -209,6 +209,10 @@ class SshTerminalSession(
         connect(config)
     }
 
+    // A manual connection replaces the notification target. Automatic retries keep it.
+    private val target = MutableStateFlow(Any())
+    internal val disconnectTarget = target.asStateFlow()
+
     @Synchronized fun connect(config: ServerConfig) {
         if (isLocal) return // A phone tab never changes into an SSH destination.
         if (_connectionState.value is TerminalConnectionState.Connected ||
@@ -216,6 +220,7 @@ class SshTerminalSession(
         val previous = lastConfig
         if (usesTmux && previous != null && !config.sameSshAccount(previous)) return
         reconnectJob?.cancel()
+        target.value = Any()
         keepConnected = true
         openConnection(config, 0)
     }

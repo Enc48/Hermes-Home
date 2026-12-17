@@ -203,6 +203,70 @@ class SshBackgroundPolicyTest {
         }
     }
 
+    @Test fun oneTapDisconnectIsOptInAndOnlyStopsCurrentRemoteSessions() = runBlocking {
+        val manager = SshSessionHost.manager(context).withTestPty()
+        val main = shadowOf(android.os.Looper.getMainLooper())
+        val notifications = context.getSystemService(NotificationManager::class.java)
+        val keyguard = shadowOf(context.getSystemService(android.app.KeyguardManager::class.java))
+        shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val controller = org.robolectric.Robolectric.buildService(SshConnectionService::class.java)
+        fun action(): android.app.PendingIntent {
+            main.idle()
+            return notifications.activeNotifications.single { it.id == SshNotifications.STATUS_ID }.notification.actions.single().actionIntent
+        }
+        val ssh = manager.activeSession.value
+        ssh.sshFactory = { throw IOException("offline") }
+        manager.network.lost()
+        ssh.connect(config)
+        withTimeout(5000) { ssh.reconnectAttempt.first { it > 0 } }
+        val phone = manager.createSession()
+        manager.openTestPty()
+        val service = controller.create().get()
+        try {
+            service.onStartCommand(null, 0, 1)
+            assertTrue(action().isActivity)
+            policy.setQuickDisconnect(context, true)
+            val old = action()
+            assertTrue(old.isBroadcast)
+            assertEquals(DisconnectSshReceiver::class.java.name, shadowOf(old).savedIntent.component?.className)
+            assertTrue(old.isImmutable)
+            keyguard.setKeyguardLocked(true)
+            old.send()
+            main.idle()
+            assertTrue(ssh.isRunning)
+            keyguard.setKeyguardLocked(false)
+            policy.setQuickDisconnect(context, false)
+            assertTrue(action().isActivity)
+            policy.setQuickDisconnect(context, true)
+            context.sendBroadcast(shadowOf(old).savedIntent)
+            main.idle()
+            assertTrue(ssh.isRunning)
+            val previous = action()
+            val second = manager.createSession()
+            second.sshFactory = { throw IOException("offline") }
+            second.connect(config)
+            withTimeout(5000) { second.reconnectAttempt.first { it > 0 } }
+            context.sendBroadcast(shadowOf(previous).savedIntent)
+            main.idle()
+            assertTrue(second.isRunning && ssh.isRunning)
+            action().send()
+            main.idle()
+            manager.network.available()
+            for (remote in listOf(ssh, second)) {
+                assertEquals(SshStop.MANUAL, remote.lastStop)
+                assertEquals(0, remote.reconnectAttempt.value)
+                assertFalse(remote.isRunning)
+            }
+            assertTrue(phone.isRunning)
+            assertTrue(notifications.activeNotifications.single { it.id == SshNotifications.STATUS_ID }.notification.actions.isNullOrEmpty())
+        } finally {
+            controller.destroy()
+            SshSessionHost.close()
+            policy.reset(context)
+            assertFalse(policy.quickDisconnect(context))
+        }
+    }
+
     @Test fun notificationOnlyNavigatesAndNeverOffersToDisconnectLocalShells() {
         val local = SshNotifications.ongoing(context, TerminalStatus(0, 0, true))
         assertTrue(local.actions.isNullOrEmpty())

@@ -41,7 +41,7 @@ internal fun UpdateOfferDialog(release: AppUpdate, onDismiss: () -> Unit, onView
             ) {
                 Text(tr("Hermes Home ${release.tag} bisa diunduh langsung dari aplikasi.",
                     "Hermes Home ${release.tag} is ready to download in the app."))
-                localizedHighlights(release).firstOrNull()?.let { Text(it) }
+                release.notes.localized(tr("id", "en") == "en").firstOrNull()?.let { Text(it) }
             }
         },
         confirmButton = { Button(onViewUpdate) { Text(tr("Lihat pembaruan", "View update")) } },
@@ -50,19 +50,13 @@ internal fun UpdateOfferDialog(release: AppUpdate, onDismiss: () -> Unit, onView
 }
 
 @Composable
-private fun localizedHighlights(release: AppUpdate): List<String> = if (tr("id", "en") == "en") {
-    release.highlightsEn.ifEmpty { release.highlightsId }
-} else {
-    release.highlightsId.ifEmpty { release.highlightsEn }
-}
-
-@Composable
-private fun UpdateHighlights(release: AppUpdate) {
-    val bullets = localizedHighlights(release)
+private fun UpdateHighlights(notes: ReleaseNotes, installed: Boolean = false) {
+    val bullets = notes.localized(tr("id", "en") == "en")
     if (bullets.isEmpty()) return
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(tr("Yang baru", "What's new"), fontWeight = FontWeight.SemiBold)
+        Text(if (installed) tr("Yang baru di versi terpasang", "What's new in this version")
+            else tr("Yang baru", "What's new"), fontWeight = FontWeight.SemiBold)
         for (bullet in bullets) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("•", color = MaterialTheme.colorScheme.primary)
@@ -75,6 +69,7 @@ private fun UpdateHighlights(release: AppUpdate) {
 @Composable
 internal fun UpdatePanel(active: Boolean, client: AppUpdates = remember { AppUpdates() }) {
     val context = LocalContext.current
+    val installedNotes = remember(context) { installedReleaseNotes(context) }
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     var automatic by remember { mutableStateOf(UpdateStatus.enabled(context)) }
@@ -142,7 +137,7 @@ internal fun UpdatePanel(active: Boolean, client: AppUpdates = remember { AppUpd
                 if (release != null && file != null) {
                     Text("${release.tag}  ·  ${String.format(Locale.getDefault(), "%.1f MB", release.size / 1_000_000.0)}",
                         color = colors.primary, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("update_version"))
-                    UpdateHighlights(release)
+                    UpdateHighlights(release.notes)
                     if (downloading) {
                         LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
                         Text(tr("Mengunduh $progress%", "Downloading $progress%"))
@@ -174,6 +169,8 @@ internal fun UpdatePanel(active: Boolean, client: AppUpdates = remember { AppUpd
                     }, enabled = !busy, shape = FieldShape, modifier = Modifier.fillMaxWidth().testTag("download_update")) {
                         Text(tr("Unduh pembaruan", "Download update"))
                     }
+                } else if (installedNotes != null) {
+                    UpdateHighlights(installedNotes, installed = true)
                 }
                 error?.let { Text(it, color = colors.error, style = MaterialTheme.typography.bodyMedium) }
                 if (busy) {

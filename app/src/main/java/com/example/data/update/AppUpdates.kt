@@ -44,6 +44,7 @@ internal data class AppUpdate(
     init {
         require(tagPattern.matches(tag) && code > 0 && size in 1..MAX_APK && digestPattern.matches(sha256))
     }
+    val notes get() = ReleaseNotes(highlightsId, highlightsEn)
     val version get() = tagPattern.matchEntire(tag)!!.groupValues[1]
     fun filename(preview: Boolean) = if (preview) "Hermes-Home-Preview-$tag.apk" else "Hermes-Home-$tag.apk"
     fun url(preview: Boolean) = "https://github.com/$REPO/releases/download/$tag/${filename(preview)}"
@@ -64,6 +65,23 @@ internal data class AppUpdate(
         }
     }
 }
+
+internal data class ReleaseNotes(val indonesian: List<String>, val english: List<String>) {
+    fun localized(useEnglish: Boolean) = if (useEnglish) english.ifEmpty { indonesian }
+        else indonesian.ifEmpty { english }
+}
+
+internal fun installedReleaseNotes(context: Context): ReleaseNotes? = try {
+    val body = context.assets.open("whats-new.md").bufferedReader().use { it.readText() }
+    parseReleaseNotes(body).takeIf { releaseCode(body) == BuildConfig.VERSION_CODE }
+} catch (_: IOException) {
+    null
+}
+
+private fun releaseCode(body: String) = codePattern.find(body)?.groupValues?.get(1)?.toIntOrNull()
+private fun parseReleaseNotes(body: String) = ReleaseNotes(
+    releaseHighlights(body, "### Yang baru"), releaseHighlights(body, "### What's new")
+)
 
 // The release workflow publishes localized Markdown lists. Show only their bullet text.
 private fun releaseHighlights(body: String, heading: String): List<String> = body.lineSequence()
@@ -86,7 +104,7 @@ internal fun findUpdate(releases: JSONArray, current: Int, preview: Boolean): Ap
         val tag = release.optString("tag_name")
         if (!tagPattern.matches(tag)) continue
         val body = release.optString("body")
-        val code = codePattern.find(body)?.groupValues?.get(1)?.toIntOrNull() ?: continue
+        val code = releaseCode(body) ?: continue
         if (code <= (best?.code ?: current)) continue
         val assets = release.optJSONArray("assets") ?: continue
         for (j in 0 until assets.length()) {
@@ -97,10 +115,8 @@ internal fun findUpdate(releases: JSONArray, current: Int, preview: Boolean): Ap
             if (!digest.startsWith("sha256:") || !digestPattern.matches(digest.drop(7)) || size !in 1..MAX_APK) continue
             val candidate = AppUpdate(tag, code, size, digest.drop(7))
             if (asset.optString("name") == candidate.filename(preview) && asset.optString("browser_download_url") == candidate.url(preview)) {
-                best = candidate.copy(
-                    highlightsId = releaseHighlights(body, "### Yang baru"),
-                    highlightsEn = releaseHighlights(body, "### What's new")
-                )
+                val notes = parseReleaseNotes(body)
+                best = candidate.copy(highlightsId = notes.indonesian, highlightsEn = notes.english)
                 break
             }
         }

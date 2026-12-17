@@ -32,6 +32,10 @@ class SshConnectionService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var wakeLock: PowerManager.WakeLock? = null
     private lateinit var manager: SshTerminalManager
+    private lateinit var disconnect: QuickDisconnect
+    private val policyListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (foreground && (key == null || key == SshBackgroundPolicy.QUICK)) refreshStatus()
+    }
     private var lastStartId = 0
     private var foreground = false
     private var stopMonitoring: (() -> Unit)? = null
@@ -39,13 +43,15 @@ class SshConnectionService : Service() {
     override fun onCreate() {
         super.onCreate()
         manager = SshSessionHost.manager(this)
+        disconnect = QuickDisconnect(this, manager)
+        SshBackgroundPolicy.preferences(this).registerOnSharedPreferenceChangeListener(policyListener)
         SshNotifications.createChannels(this)
         val initial = manager.sessions.value.terminalStatus()
         // Promotion is mandatory even without POST_NOTIFICATIONS. Android may revoke
         // background-start eligibility between the activity request and service creation.
         try {
             ServiceCompat.startForeground(this, SshNotifications.STATUS_ID,
-                SshNotifications.ongoing(this, initial),
+                SshNotifications.ongoing(this, initial, disconnect.action()),
                 if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
             foreground = true
         } catch (error: RuntimeException) {
@@ -60,12 +66,15 @@ class SshConnectionService : Service() {
         scope.launch {
             manager.sessions.flatMapLatest { sessions ->
                 if (sessions.isEmpty()) flowOf(sessions.terminalStatus())
-                else combine(sessions.map { it.connectionState }) { sessions.terminalStatus() }
+                else combine(sessions.map { session ->
+                    session.connectionState.combine(session.disconnectTarget) { _, _ -> Unit }
+                }) { sessions.terminalStatus() }
             }.combine(manager.network.state) { status, network ->
                 status.copy(offline = network?.online == false && status.connected == 0 && status.connecting > 0)
-            }.distinctUntilChanged().onEach { status ->
-                if (status.hasSsh || status.local) SshNotifications.update(this@SshConnectionService, status)
-            }.distinctUntilChanged { previous, next -> previous.hasSsh && next.hasSsh && previous.offline == next.offline }.collectLatest { status ->
+            }.onEach { status ->
+                val action = disconnect.action()
+                if (status.hasSsh || status.local) SshNotifications.update(this@SshConnectionService, status, action)
+            }.distinctUntilChanged { previous, next -> previous == next || previous.hasSsh && next.hasSsh && previous.offline == next.offline }.collectLatest { status ->
                 if (status.offline) return@collectLatest
                 if (status.hasSsh) {
                     // Renew a bounded lease through connect and backoff, independent of tab counts.
@@ -93,8 +102,7 @@ class SshConnectionService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // A permission/channel change does not emit a new terminal state.
         if (foreground && lastStartId != 0) {
-            val current = manager.sessions.value.terminalStatus()
-            if (current.hasSsh || current.local) SshNotifications.update(this, current)
+            refreshStatus()
         }
         lastStartId = startId
         return START_NOT_STICKY
@@ -110,10 +118,18 @@ class SshConnectionService : Service() {
         super.onConfigurationChanged(newConfig)
         if (!foreground) return
         SshNotifications.createChannels(this)
-        SshNotifications.update(this, manager.sessions.value.terminalStatus())
+        refreshStatus()
+    }
+
+    private fun refreshStatus() {
+        val current = manager.sessions.value.terminalStatus()
+        val action = disconnect.action()
+        if (current.hasSsh || current.local) SshNotifications.update(this, current, action)
     }
 
     override fun onDestroy() {
+        SshBackgroundPolicy.preferences(this).unregisterOnSharedPreferenceChangeListener(policyListener)
+        disconnect.close()
         scope.cancel()
         stopMonitoring?.invoke()
         stopMonitoring = null

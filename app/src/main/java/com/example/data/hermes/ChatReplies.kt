@@ -1,6 +1,8 @@
 package com.example.data.hermes
 
 import android.content.Context
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.example.data.agent.*
 import com.example.data.model.LlmProvider
 import com.example.data.model.ServerConfig
@@ -146,6 +148,23 @@ internal class ChatReplies(private val scope: CoroutineScope) {
         if (session == null) readers.remove(viewer) else {
             readers[viewer] = session
             if (this === shared) ChatReplyService.opened(context, session)
+        }
+    }
+
+    // ON_PAUSE can precede both the next Compose frame and Activity.onStop.
+    fun observeReader(context: Context, lifecycle: Lifecycle, session: String): () -> Unit {
+        val viewer = Any()
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> viewing(context, viewer, session)
+                Lifecycle.Event.ON_PAUSE -> viewing(context, viewer, null)
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        return {
+            lifecycle.removeObserver(observer)
+            viewing(context, viewer, null)
         }
     }
 

@@ -81,6 +81,12 @@ Contoh: buka `compose.yaml` di **Berkas**, pilih **Tanya Hermes**, lalu periksa 
 
 Tombol **+** di chat menerima foto hingga **25 MB** per gambar atau file teks UTF-8 hingga **512 KB**, termasuk `.md` dan `.txt`. Gunakan model yang mendukung gambar untuk foto. Perintah dari chat perlu konfirmasi sebelum dijalankan di server. Untuk Terminal HP, perintah masuk ke editor agar bisa diperiksa dulu.
 
+## Perubahan yang disiapkan untuk v1.5.0-beta.3
+
+- **Question Tool di Hermes Agent** memakai kartu interaktif seperti mode Provider, dengan tombol pilihan dan kolom jawaban sendiri.
+- Aktifkan putus SSH sekali ketuk di Setelan untuk menutup sesi remote Terminal dan menghentikan reconnect langsung dari notifikasi saat HP tidak terkunci.
+- Balasan Agent di latar belakang membersihkan notifikasi menunggu. Setelan → Pembaruan menampilkan catatan versi terpasang meski belum ada APK baru.
+
 ## Yang baru di v1.5.0-beta.2
 
 APK di atas bisa dipasang di atas beta GitHub sebelumnya tanpa menghapus data. Aplikasi **Preview** tetap terpasang terpisah.

@@ -270,11 +270,17 @@ class TerminalNavigationTest {
         } }
         compose.onNodeWithTag("disconnect_panel").captureRoboImage(filePath = "build/outputs/workspace/disconnect.png",
             roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record))
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val policy = com.example.data.ssh.SshBackgroundPolicy
+        compose.onNodeWithTag("disconnect_remember").performClick()
         compose.onNodeWithText("Batal").performClick()
+        assertFalse(policy.quickDisconnect(context))
         assertEquals(1, cancelled)
         assertEquals(0, stopped)
         compose.onNodeWithTag("confirm_disconnect_ssh").performClick()
         assertEquals(1, stopped)
+        assertTrue(policy.quickDisconnect(context))
+        policy.reset(context)
     }
 
     @Test fun rapidReversalsLeaveTheHostTouchableAndStartExactlyOneTransport() = checkRapidTaps(true)

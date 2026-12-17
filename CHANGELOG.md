@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.0-beta.3 (unreleased)
+
+- Show Provider-style Question Tool cards in Hermes Agent, including photo chats.
+- Post the result of background Agent replies and retry status checks without resubmitting accepted runs.
+- Add an opt-in one-tap Terminal SSH disconnect action and cancel pending reconnects.
+- Show the installed version's release notes in Update settings without requiring a newer APK.
+
 ## 1.5.0-beta.2
 
 - Keep chat running while switching apps when the connection stays active, with an optional notification when a reply is ready. Retry safe connection failures before sending, without automatically repeating a request that may already have reached its provider.

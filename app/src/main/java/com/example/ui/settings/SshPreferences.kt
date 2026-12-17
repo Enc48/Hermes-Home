@@ -46,6 +46,7 @@ internal fun SshPreferences() {
     val policy = SshBackgroundPolicy
     var keep by remember(context) { mutableStateOf(policy.keepConnected(context)) }
     var keepAfterSwipe by remember(context) { mutableStateOf(policy.keepAfterSwipe(context)) }
+    var quick by remember(context) { mutableStateOf(policy.quickDisconnect(context)) }
     var alerts by remember(context) { mutableStateOf(policy.notifyLoss(context)) }
     var tmux by remember(context) { mutableStateOf(policy.tmuxEnabled(context)) }
     // Settings and the Terminal sheet may both stay composed while switching tabs.
@@ -54,6 +55,7 @@ internal fun SshPreferences() {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
             keep = policy.keepConnected(context)
             keepAfterSwipe = policy.keepAfterSwipe(context)
+            quick = policy.quickDisconnect(context)
             alerts = policy.notifyLoss(context)
             tmux = policy.tmuxEnabled(context)
         }
@@ -112,6 +114,11 @@ internal fun SshPreferences() {
                     "Keep terminal SSH active when you swipe Hermes Home away from Recents. Disconnect in Terminal or from the notification."),
                 keepAfterSwipe, "ssh_keep_after_swipe") { policy.setKeepAfterSwipe(context, it) }
         }
+        SettingsDivider(false)
+        PreferenceSwitch(tr("Putuskan SSH sekali ketuk", "One-tap SSH disconnect"),
+            tr("Saat HP tidak terkunci, putuskan semua SSH Terminal dari notifikasi tanpa konfirmasi. Proses di luar tmux bisa berhenti.",
+                "When your phone is unlocked, disconnect all Terminal SSH sessions from the notification without confirmation. Processes outside tmux may stop."),
+            quick, "ssh_quick_disconnect") { policy.setQuickDisconnect(context, it) }
         SettingsDivider(false)
         PreferenceSwitch(tr("Koneksi SSH terputus", "SSH connection lost"),
             tr("Beri tahu jika sesi Terminal terputus tanpa sengaja.", "Notify me if a Terminal session drops unexpectedly."),

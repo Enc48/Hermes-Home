@@ -7,6 +7,7 @@ object SshBackgroundPolicy {
     private const val KEEP = "keep_connected"
     private const val KEEP_AFTER_SWIPE = "keep_after_swipe"
     private const val TMUX = "terminal_tmux"
+    internal const val QUICK = "quick_disconnect"
     private const val LOSS = "notify_loss"
     private const val ASKED = "asked_notification_permission"
 
@@ -26,6 +27,11 @@ object SshBackgroundPolicy {
     internal fun tmuxEnabled(context: Context) = preferences(context).getBoolean(TMUX, false)
     internal fun setTmuxEnabled(context: Context, enabled: Boolean) {
         preferences(context).edit().putBoolean(TMUX, enabled).apply()
+    }
+
+    internal fun quickDisconnect(context: Context) = preferences(context).getBoolean(QUICK, false)
+    internal fun setQuickDisconnect(context: Context, enabled: Boolean) {
+        preferences(context).edit().putBoolean(QUICK, enabled).apply()
     }
 
     internal fun notifyLoss(context: Context) = preferences(context).getBoolean(LOSS, false)

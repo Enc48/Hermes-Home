@@ -1,5 +1,6 @@
 package com.example.ui.terminal
 
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -29,6 +30,9 @@ import com.example.ui.i18n.tr
 @Composable
 internal fun DisconnectSshDialog(cancel: () -> Unit, disconnect: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val policy = com.example.data.ssh.SshBackgroundPolicy
+    var quick by remember { mutableStateOf(policy.quickDisconnect(context)) }
     androidx.compose.ui.window.Dialog(onDismissRequest = cancel,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.padding(18.dp).widthIn(max = 400.dp).fillMaxWidth().testTag("disconnect_panel"),
@@ -43,13 +47,24 @@ internal fun DisconnectSshDialog(cancel: () -> Unit, disconnect: () -> Unit) {
                 Text(tr("Semua koneksi SSH dan percobaan sambung ulang akan berhenti. Aplikasi tidak akan menutup sesi tmux atau terminal HP.",
                     "All SSH connections and retries will stop. The app won’t close tmux sessions or local terminals."),
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth().testTag("disconnect_remember").toggleable(quick,
+                    role = androidx.compose.ui.semantics.Role.Checkbox, onValueChange = { quick = it }).heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Checkbox(checked = quick, onCheckedChange = null)
+                    Text(tr("Lain kali, langsung putuskan dari notifikasi saat HP tidak terkunci",
+                        "Next time, disconnect from the notification without confirmation when unlocked"),
+                        style = MaterialTheme.typography.bodyMedium)
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     val button = Modifier.weight(1f).heightIn(min = 50.dp)
                     val padding = PaddingValues(6.dp)
                     FilledTonalButton(cancel, button, shape = FieldShape, contentPadding = padding) {
                         Text(tr("Batal", "Cancel"), fontWeight = FontWeight.SemiBold)
                     }
-                    Button(disconnect, button.testTag("confirm_disconnect_ssh"), shape = FieldShape,
+                    Button({
+                        if (quick != policy.quickDisconnect(context)) policy.setQuickDisconnect(context, quick)
+                        disconnect()
+                    }, button.testTag("confirm_disconnect_ssh"), shape = FieldShape,
                         colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
                         contentPadding = padding) {
                         Icon(Icons.Default.LinkOff, null, Modifier.size(18.dp))

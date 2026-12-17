@@ -140,6 +140,47 @@ class SshTerminalIntegrationTest {
         }
     }
 
+    @Test fun notificationClosesLiveSshTransportWithoutOpeningActivity() = runBlocking {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        org.robolectric.Shadows.shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        SshTrust.initialize(context)
+        val server = SshServer.setUpDefaultServer().apply {
+            host = "127.0.0.1"
+            port = 0
+            keyPairProvider = SimpleGeneratorHostKeyProvider().apply { algorithm = "RSA"; keySize = 2048 }
+            setPasswordAuthenticator { user, value, _ -> user == "test" && value == "fixture" }
+            setShellFactory { EchoShell() }
+            start()
+        }
+        val trust = launch(Dispatchers.IO) { SshTrust.pending.collect { it?.answer?.complete(true) } }
+        val manager = com.example.data.ssh.SshSessionHost.manager(context)
+        val controller = org.robolectric.Robolectric.buildService(com.example.data.ssh.SshConnectionService::class.java)
+        try {
+            SshBackgroundPolicy.setQuickDisconnect(context, true)
+            val terminal = manager.activeSession.value
+            terminal.connect(ServerConfig("127.0.0.1", server.port, "test", "fixture"))
+            waitConnected(terminal)
+            assertEquals(1, server.activeSessions.size)
+            controller.create().get().onStartCommand(null, 0, 1)
+            main.idle()
+            val notifications = context.getSystemService(android.app.NotificationManager::class.java)
+            val status = notifications.activeNotifications.single { it.id == com.example.data.ssh.SshNotifications.STATUS_ID }
+            status.notification.actions.single().actionIntent.send()
+            main.idle()
+            assertFalse(terminal.isRunning)
+            assertNull(org.robolectric.Shadows.shadowOf(context).nextStartedActivity)
+            withTimeout(5000) { while (server.activeSessions.isNotEmpty()) delay(20) }
+            assertEquals(0, terminal.reconnectAttempt.value)
+        } finally {
+            controller.destroy()
+            com.example.data.ssh.SshSessionHost.close()
+            SshBackgroundPolicy.reset(context)
+            trust.cancel()
+            server.stop(true)
+        }
+    }
+
     @Test fun providerCanFinishAnApprovedSshCheckAfterLeavingTheApp() = backgroundProbe(keep = true)
     @Test fun disconnectPolicyCancelsOnlyAnActiveSshCheck() = backgroundProbe(keep = false)
 

@@ -34,6 +34,7 @@
             <meta-data android:name="autoStoreLocales" android:value="true" />
         </service>
         <service android:name=".data.hermes.ChatReplyService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <receiver android:name=".data.ssh.DisconnectSshReceiver" android:exported="false" />
         <service android:name=".data.ssh.SshConnectionService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Maintain user-initiated interactive SSH and local Android terminal sessions while the user switches apps or turns off the screen; stop when sessions close or the app task is removed." />
         </service>
