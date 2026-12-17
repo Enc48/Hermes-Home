@@ -1,6 +1,14 @@
 # Changelog
 
-## 1.5.0 (beta)
+## 1.5.0-beta.2
+
+- Keep chat running while switching apps when the connection stays active, with an optional notification when a reply is ready. Retry safe connection failures before sending, without automatically repeating a request that may already have reached its provider.
+- Connect a self-hosted Hermes Agent or OpenClaw. Queue follow-up messages, choose a working folder in Hermes Agent, and keep agent conversations separate from direct-provider chats.
+- Switch providers and models, adjust reasoning, and review tokens and reported costs in AI usage. Review system and Docker checks in Supervised mode, or opt in to sending selected command output for analysis.
+- Reopen saved tmux sessions, review SFTP transfers, and choose whether to replace, keep both, or cancel when an upload name already exists.
+- Show a short update popup once per version when automatic checks are enabled. Read the full list of changes in App updates when the release includes it.
+
+## 1.5.0-beta.1
 
 - Introduce the blinking server icon, illustrated navigation and animated greetings when returning to a tab or switching sessions. Choose one of nine mascots for each server profile.
 - Refresh the dashboard, Docker list, service shortcuts, terminal controls and settings. Recognize recent commands from more shell prompts.

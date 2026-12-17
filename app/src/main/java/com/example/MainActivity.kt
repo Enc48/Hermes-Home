@@ -101,6 +101,7 @@ import com.example.data.worker.ServerHealthWorker
 import com.example.ui.files.FilesScreen
 import com.example.ui.hermes.HermesChatScreen
 import com.example.ui.settings.SettingsScreen
+import com.example.ui.settings.UpdateOfferDialog
 import com.example.ui.terminal.TerminalScreen
 import com.example.ui.theme.BurntOrange
 import com.example.ui.theme.MyApplicationTheme
@@ -376,14 +377,14 @@ fun MainContentScreen(returnToChat: Boolean = false, onChatVisible: (Boolean) ->
         }
     }
     val terminalAction = hostActivity?.terminalAction
-    offer?.takeUnless { reviewUpdate || terminalAction != null }?.let { release ->
-        fun dismiss() { updates.reviewed(context, release); offer = null }
-        AlertDialog(onDismissRequest = ::dismiss, shape = com.example.ui.components.PanelShape,
-            title = { Text(tr("Pembaruan tersedia", "Update available")) },
-            text = { Text(tr("Hermes Home ${release.tag} bisa diunduh langsung dari aplikasi.",
-                "Hermes Home ${release.tag} is ready to download in the app.")) },
-            confirmButton = { Button({ dismiss(); openSettingsDetail("updates") }) { Text(tr("Lihat pembaruan", "View update")) } },
-            dismissButton = { TextButton(::dismiss) { Text(tr("Nanti", "Later")) } })
+    offer?.takeUnless { reviewUpdate || terminalAction != null || hostActivity?.openChat == true }?.let { release ->
+        // Count the offer when it is shown, even if Android closes the app before either button is tapped.
+        LaunchedEffect(release.code) { updates.reviewed(context, release) }
+        fun dismiss() { offer = null }
+        UpdateOfferDialog(release, onDismiss = ::dismiss, onViewUpdate = {
+            dismiss()
+            openSettingsDetail("updates")
+        })
     }
     val transferDestination by com.example.data.transfer.TransferNavigation.destination.collectAsState()
     LaunchedEffect(transferDestination) { if (transferDestination != null) selectedTab = AppTab.FILES }

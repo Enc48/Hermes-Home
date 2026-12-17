@@ -10,6 +10,8 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.*
@@ -25,6 +27,50 @@ import com.example.data.update.*
 import com.example.ui.i18n.tr
 import java.util.Locale
 import kotlinx.coroutines.*
+
+@Composable
+internal fun UpdateOfferDialog(release: AppUpdate, onDismiss: () -> Unit, onViewUpdate: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = PanelShape,
+        title = { Text(tr("Pembaruan tersedia", "Update available")) },
+        text = {
+            Column(
+                Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(tr("Hermes Home ${release.tag} bisa diunduh langsung dari aplikasi.",
+                    "Hermes Home ${release.tag} is ready to download in the app."))
+                localizedHighlights(release).firstOrNull()?.let { Text(it) }
+            }
+        },
+        confirmButton = { Button(onViewUpdate) { Text(tr("Lihat pembaruan", "View update")) } },
+        dismissButton = { TextButton(onDismiss) { Text(tr("Nanti", "Later")) } }
+    )
+}
+
+@Composable
+private fun localizedHighlights(release: AppUpdate): List<String> = if (tr("id", "en") == "en") {
+    release.highlightsEn.ifEmpty { release.highlightsId }
+} else {
+    release.highlightsId.ifEmpty { release.highlightsEn }
+}
+
+@Composable
+private fun UpdateHighlights(release: AppUpdate) {
+    val bullets = localizedHighlights(release)
+    if (bullets.isEmpty()) return
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(tr("Yang baru", "What's new"), fontWeight = FontWeight.SemiBold)
+        for (bullet in bullets) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("•", color = MaterialTheme.colorScheme.primary)
+                Text(bullet, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
 
 @Composable
 internal fun UpdatePanel(active: Boolean, client: AppUpdates = remember { AppUpdates() }) {
@@ -96,6 +142,7 @@ internal fun UpdatePanel(active: Boolean, client: AppUpdates = remember { AppUpd
                 if (release != null && file != null) {
                     Text("${release.tag}  ·  ${String.format(Locale.getDefault(), "%.1f MB", release.size / 1_000_000.0)}",
                         color = colors.primary, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("update_version"))
+                    UpdateHighlights(release)
                     if (downloading) {
                         LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
                         Text(tr("Mengunduh $progress%", "Downloading $progress%"))

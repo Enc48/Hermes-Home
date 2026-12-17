@@ -10,15 +10,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/knxxy205/Hermes-Home/releases/download/v1.5.0-beta.1/Hermes-Home-v1.5.0-beta.1.apk"><img src="image/v1.4/download.png" width="188" alt="Download beta APK" /></a><br />
-  <sub><a href="https://github.com/knxxy205/Hermes-Home/releases/tag/v1.5.0-beta.1">v1.5.0-beta.1 · Release notes and SHA-256</a>　·　Android 7.0+　·　<a href="LICENSE">GPL-3.0-only</a></sub>
+  <a href="https://github.com/knxxy205/Hermes-Home/releases/download/v1.5.0-beta.2/Hermes-Home-v1.5.0-beta.2.apk"><img src="image/v1.4/download.png" width="188" alt="Download beta APK" /></a><br />
+  <sub><a href="https://github.com/knxxy205/Hermes-Home/releases/tag/v1.5.0-beta.2">v1.5.0-beta.2 · Release notes and SHA-256</a>　·　Android 7.0+　·　<a href="LICENSE">GPL-3.0-only</a></sub>
 </p>
 
 <p align="center">
   <a href="https://knxxy205.github.io/hermes-home-website/en/#demo"><strong>Try the demo</strong></a>　·　<a href="#quick-start">Quick start</a>　·　<a href="#updating-an-existing-installation">How to update</a>　·　<a href="docs/user-guide.md">User guide</a>　·　<a href="CHANGELOG.md">Changelog</a>　·　<a href="https://github.com/knxxy205/Hermes-Home/issues">Report a bug</a>
 </p>
 
-<p align="center"><sub>On the official 1.4 release? Open <strong>Settings → App updates → Check for updates</strong>.</sub></p>
+<p align="center"><sub>On an earlier GitHub beta? Open <strong>Settings → App updates → Check for updates</strong>.</sub></p>
 
 ## What’s new in 1.5
 
@@ -57,7 +57,7 @@ Pick one of **nine mascots** for each server. Spot **17 file and folder types** 
 
 ## Quick start
 
-Install the signed APK from [GitHub Releases](https://github.com/knxxy205/Hermes-Home/releases/latest) and unlock the app. Pick the part you want to use first:
+Install the signed APK from [GitHub Releases](https://github.com/knxxy205/Hermes-Home/releases/tag/v1.5.0-beta.2) and unlock the app. Pick the part you want to use first:
 
 - **Try it offline.** Choose **Device terminal** (*Terminal HP*) in **Terminal**. If a session is already open, tap **+** first. Run `pwd` to see your local working directory. This is Android’s `/system/bin/sh`, without root or a bundled package manager. It runs with the app’s permissions, so only enter commands you trust.
 - **Connect a server.** Go to **Settings → Server profiles → SSH connection**. Save your host, port, username and password. Connect from Terminal and verify the host-key fingerprint against a trusted source. Home uses the active SSH session. Files requires SFTP.
@@ -77,9 +77,33 @@ Open a text file in **Files → Ask Hermes**. Check the draft and destination, r
 
 **Providers:** OpenAI, Gemini, Claude, OpenRouter, 9router and custom OpenAI-compatible endpoints. [Model selection and chat commands →](docs/user-guide.md#providers-and-models)
 
-## Local preview features
+## New in v1.5.0-beta.2
 
-These features are under test and are not included in the 1.5 release.
+The signed APK above can update the previous GitHub beta while keeping its app data. The separate **Preview** app still installs alongside it.
+
+- **Background chat.** Switch apps while the connection is active and get a notification when the reply is ready. SSH agents need **Keep connected** in Terminal settings.
+- **AI controls in chat.** Switch providers and models, adjust reasoning effort, queue follow-up messages, and check tokens and reported costs in **Settings → AI usage**.
+- **Hermes Agent and OpenClaw.** Connect to an agent running on your own server. In Hermes Agent, choose a working folder for the conversation.
+- **Server checks and command analysis.** Review system or Docker checks before allowing them in Supervised mode. Ask the provider to analyze a command’s output from chat.
+- **Terminal and SFTP.** Open saved tmux sessions, track file transfers, and choose whether to replace the file, keep both, or cancel when an upload name already exists.
+- **In-app release highlights.** The update popup appears once per version. Open **Settings → App updates** for the full list of changes when the release includes notes.
+
+<details>
+<summary><strong>New screenshots · Updates, AI usage and tmux</strong></summary>
+
+<p align="center">
+  <img src="image/v1.5/preview-update-popup.png" width="23%" alt="Update popup showing one highlight and two actions: Later and View update" />
+  &nbsp;
+  <img src="image/v1.5/preview-update-details.png" width="23%" alt="App updates with the full release highlights for an example beta" />
+  &nbsp;
+  <img src="image/v1.5/preview-ai-usage.png" width="23%" alt="AI usage in dark mode with sample token totals for Hermes Agent and OpenClaw" />
+  &nbsp;
+  <img src="image/v1.5/preview-tmux.png" width="23%" alt="Terminal connection picker with plain SSH, a new tmux session and a saved session" />
+</p>
+
+<sub>Captured from the Android UI with sample data. Screens are shown in Indonesian.</sub>
+
+</details>
 
 Tap **Connect Hermes Agent** in an empty chat or open **Hermes → connection name → Manage SSH agents**. Set up SSH or select **Change** to switch profiles. Return to Hermes, check the API port and tap **Check connection**. Verify the host fingerprint on first connection. Use the Hermes API port separately from the dashboard port. Enter the Hermes `API_SERVER_KEY` if prompted, then tap **Connect Hermes Agent**. Choose the Hermes Agent card for the API server (default port 8642) or the OpenClaw card for its gateway with Chat Completions enabled (18789). The app never starts these services. Agents can run tools with their server permissions. Expand **API port** and use **Forget access** to remove the local credential.
 
