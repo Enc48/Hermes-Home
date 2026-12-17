@@ -169,9 +169,9 @@ jobs:
         env:
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           APK_FILENAME: ${{ needs.prepare.outputs.filename }}
-          APP_VERSION: ${{ needs.prepare.outputs.version }}
           VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
         run: |
+          # The Android updater reads the bullet lists under the two localized headings.
           cat > "$RUNNER_TEMP/release-notes.md" <<EOF
           <!-- hermes-version-code: ${VERSION_CODE} -->
 
@@ -179,12 +179,21 @@ jobs:
 
           **[Download Hermes Home for Android](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/${APK_FILENAME})** · Android 7.0+
 
-          ### What's new in ${APP_VERSION} beta
-          - Monitor Linux CPU, memory, disk usage, uptime and Docker containers from Home.
-          - Open multiple SSH sessions or a real, non-root Android shell in Terminal.
-          - Browse SFTP files and review photos or text files before sending them to your AI provider.
-          - Switch Hermes between Server & Web and General, reply to earlier messages and see new answers appear progressively.
-          - Check for updates in Settings. Enable optional notifications for future builds. Android still asks for confirmation before installing.
+          ### Yang baru
+          - Chat bisa lanjut saat kamu pindah aplikasi selama koneksi tetap aktif. Notifikasi muncul saat balasan siap jika diizinkan.
+          - Ganti provider, model, dan tingkat penalaran dari chat. Lihat pemakaian AI di Setelan.
+          - Hubungkan Hermes Agent atau OpenClaw dan antrekan pesan. Di Hermes Agent, kamu bisa memilih folder kerja.
+          - Tinjau permintaan cek sistem atau Docker di mode Supervised. Analisis hasil perintah langsung dari chat.
+          - Kelola sesi tmux dan pantau transfer SFTP. Jika nama file unggahan sudah ada, pilih Timpa, Simpan keduanya, atau Batal.
+          - Popup update muncul sekali per versi. Buka Setelan untuk melihat daftar lengkap perubahan.
+
+          ### What's new
+          - Chat can continue when you switch apps while the connection stays active. When allowed, a notification lets you know the reply is ready.
+          - Switch providers, models, and reasoning levels from chat. View AI usage in Settings.
+          - Connect Hermes Agent or OpenClaw and queue messages. Choose a working folder in Hermes Agent.
+          - Review system or Docker check requests in Supervised mode. Analyze command output directly from chat.
+          - Manage tmux sessions and track SFTP transfers. If an upload name already exists, choose Replace, Keep both, or Cancel.
+          - The update popup appears once per version. Open Settings for the full list of changes.
 
           **Upgrading:** Install the signed APK over your existing GitHub beta. If you use the separate Preview app, this release installs alongside it. Do not clear data or uninstall to work around a signature mismatch.
 
@@ -197,10 +206,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
-          APP_VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           gh release create "$RELEASE_TAG" release-assets/* \
             --repo "$GITHUB_REPOSITORY" \
-            --title "Hermes Home v${APP_VERSION} — Beta" \
+            --title "Hermes Home ${RELEASE_TAG}" \
             --notes-file "$RUNNER_TEMP/release-notes.md" \
             --target "$GITHUB_SHA" --prerelease

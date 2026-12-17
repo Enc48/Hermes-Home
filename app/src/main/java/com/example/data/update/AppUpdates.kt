@@ -30,21 +30,52 @@ private val codePattern = Regex("<!-- hermes-version-code: ([1-9][0-9]{0,9}) -->
 private val digestPattern = Regex("[0-9a-f]{64}")
 internal val previewBuild = BuildConfig.APPLICATION_ID.endsWith(".preview")
 
-internal data class AppUpdate(val tag: String, val code: Int, val size: Long, val sha256: String) {
+private const val MAX_HIGHLIGHTS = 6
+private const val MAX_HIGHLIGHT_LENGTH = 240
+
+internal data class AppUpdate(
+    val tag: String,
+    val code: Int,
+    val size: Long,
+    val sha256: String,
+    val highlightsId: List<String> = emptyList(),
+    val highlightsEn: List<String> = emptyList()
+) {
     init {
         require(tagPattern.matches(tag) && code > 0 && size in 1..MAX_APK && digestPattern.matches(sha256))
     }
     val version get() = tagPattern.matchEntire(tag)!!.groupValues[1]
     fun filename(preview: Boolean) = if (preview) "Hermes-Home-Preview-$tag.apk" else "Hermes-Home-$tag.apk"
     fun url(preview: Boolean) = "https://github.com/$REPO/releases/download/$tag/${filename(preview)}"
-    fun encode() = JSONObject().put("tag", tag).put("code", code).put("size", size).put("sha256", sha256).toString()
+    fun encode() = JSONObject().put("tag", tag).put("code", code).put("size", size).put("sha256", sha256)
+        .put("highlightsId", JSONArray(highlightsId)).put("highlightsEn", JSONArray(highlightsEn)).toString()
 
     companion object {
         fun decode(raw: String) = with(JSONObject(raw)) {
-            AppUpdate(getString("tag"), getInt("code"), getLong("size"), getString("sha256"))
+            AppUpdate(getString("tag"), getInt("code"), getLong("size"), getString("sha256"),
+                readHighlights("highlightsId"), readHighlights("highlightsEn"))
+        }
+
+        private fun JSONObject.readHighlights(key: String): List<String> {
+            val items = optJSONArray(key) ?: return emptyList()
+            return (0 until minOf(items.length(), MAX_HIGHLIGHTS)).mapNotNull { index ->
+                (items.opt(index) as? String)?.takeIf { it.isNotBlank() && it.length <= MAX_HIGHLIGHT_LENGTH }
+            }
         }
     }
 }
+
+// The release workflow publishes localized Markdown lists. Show only their bullet text.
+private fun releaseHighlights(body: String, heading: String): List<String> = body.lineSequence()
+    .map(String::trim)
+    .dropWhile { it != heading && !it.startsWith("$heading in ") }
+    .drop(1)
+    .takeWhile { it.isEmpty() || it.startsWith("- ") }
+    .filter { it.startsWith("- ") }
+    .map { it.drop(2).trim() }
+    .filter { it.isNotEmpty() && it.length <= MAX_HIGHLIGHT_LENGTH }
+    .take(MAX_HIGHLIGHTS)
+    .toList()
 
 // Android versionCode is authoritative: two beta releases can have the same versionName.
 internal fun findUpdate(releases: JSONArray, current: Int, preview: Boolean): AppUpdate? {
@@ -54,7 +85,8 @@ internal fun findUpdate(releases: JSONArray, current: Int, preview: Boolean): Ap
         if (release.optBoolean("draft", true) || release.isNull("published_at")) continue
         val tag = release.optString("tag_name")
         if (!tagPattern.matches(tag)) continue
-        val code = codePattern.find(release.optString("body"))?.groupValues?.get(1)?.toIntOrNull() ?: continue
+        val body = release.optString("body")
+        val code = codePattern.find(body)?.groupValues?.get(1)?.toIntOrNull() ?: continue
         if (code <= (best?.code ?: current)) continue
         val assets = release.optJSONArray("assets") ?: continue
         for (j in 0 until assets.length()) {
@@ -65,7 +97,10 @@ internal fun findUpdate(releases: JSONArray, current: Int, preview: Boolean): Ap
             if (!digest.startsWith("sha256:") || !digestPattern.matches(digest.drop(7)) || size !in 1..MAX_APK) continue
             val candidate = AppUpdate(tag, code, size, digest.drop(7))
             if (asset.optString("name") == candidate.filename(preview) && asset.optString("browser_download_url") == candidate.url(preview)) {
-                best = candidate
+                best = candidate.copy(
+                    highlightsId = releaseHighlights(body, "### Yang baru"),
+                    highlightsEn = releaseHighlights(body, "### What's new")
+                )
                 break
             }
         }

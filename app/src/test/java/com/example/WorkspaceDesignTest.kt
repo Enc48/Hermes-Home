@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,7 +23,9 @@ import com.example.data.preferences.AppPreferencesStore
 import com.example.data.preferences.TerminalPalette
 import com.example.data.security.EncryptedStorage
 import com.example.data.ssh.SshTerminalManager
+import com.example.data.update.AppUpdate
 import com.example.ui.settings.SettingsScreen
+import com.example.ui.settings.UpdateOfferDialog
 import com.example.ui.terminal.TerminalScreen
 import com.example.ui.terminal.TerminalShortcut
 import com.example.ui.terminal.TerminalShortcutStore
@@ -482,13 +485,56 @@ class WorkspaceDesignTest {
         }
     }
 
+    private val updatePreviewHighlights = listOf(
+        "Chat bisa lanjut saat kamu pindah aplikasi selama koneksi tetap aktif. Notifikasi muncul saat balasan siap jika diizinkan.",
+        "Ganti provider, model, dan tingkat penalaran dari chat. Lihat pemakaian AI di Setelan.",
+        "Hubungkan Hermes Agent atau OpenClaw dan antrekan pesan. Di Hermes Agent, kamu bisa memilih folder kerja.",
+        "Tinjau permintaan cek sistem atau Docker di mode Supervised. Analisis hasil perintah langsung dari chat.",
+        "Kelola sesi tmux dan pantau transfer SFTP. Jika nama file unggahan sudah ada, pilih Timpa, Simpan keduanya, atau Batal.",
+        "Popup update muncul sekali per versi. Buka Setelan untuk melihat daftar lengkap perubahan."
+    )
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test fun updateOfferShowsOnlyFirstHighlightAndKeepsBothActions() {
+        val highlights = updatePreviewHighlights
+        val candidate = AppUpdate("v1.5.0-beta.2", BuildConfig.VERSION_CODE + 1, 16_000_000, "a".repeat(64),
+            highlightsId = highlights, highlightsEn = listOf("Background chat."))
+        val showing = mutableStateOf(true)
+        var opened = false
+        compose.setContent {
+            MyApplicationTheme {
+                if (showing.value) UpdateOfferDialog(candidate,
+                    onDismiss = { showing.value = false },
+                    onViewUpdate = { opened = true; showing.value = false })
+            }
+        }
+        compose.onNodeWithText(highlights.first()).assertIsDisplayed()
+        compose.onNodeWithText(highlights.last()).assertDoesNotExist()
+        compose.onNodeWithText("Background chat.").assertDoesNotExist()
+        compose.onNode(isDialog()).captureRoboImage(
+            filePath = "build/outputs/workspace/update-offer.png",
+            roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record)
+        )
+        compose.onNodeWithText("Nanti").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Pembaruan tersedia").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(false, opened)
+            showing.value = true
+        }
+        compose.onNodeWithText("Lihat pembaruan").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(true, opened) }
+    }
+
     @Test fun updateScreenShowsCachedVersionWithoutAutomaticDownload() {
         val context = org.robolectric.RuntimeEnvironment.getApplication()
-        val candidate = com.example.data.update.AppUpdate("v1.5.0-beta.1", BuildConfig.VERSION_CODE + 1, 16_000_000, "a".repeat(64))
+        val candidate = AppUpdate("v1.5.0-beta.2", BuildConfig.VERSION_CODE + 1, 16_000_000, "a".repeat(64),
+            highlightsId = updatePreviewHighlights)
         com.example.data.update.UpdateStatus.record(context, candidate, background = false)
         settings(true, compact = false)
         openDetail("updates")
         compose.onNodeWithTag("update_version").assertTextContains(candidate.tag, substring = true)
+        compose.onNodeWithText(updatePreviewHighlights.first()).assertIsDisplayed()
+        compose.onNodeWithText(updatePreviewHighlights.last()).assertExists()
         compose.onNodeWithTag("download_update").assertIsEnabled()
         compose.onNodeWithTag("install_update").assertDoesNotExist()
         compose.onNodeWithTag("update_automatic").assertIsOff()

@@ -10,15 +10,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/knxxy205/Hermes-Home/releases/download/v1.5.0-beta.1/Hermes-Home-v1.5.0-beta.1.apk"><img src="image/v1.4/download.png" width="188" alt="Unduh APK beta" /></a><br />
-  <sub><a href="https://github.com/knxxy205/Hermes-Home/releases/tag/v1.5.0-beta.1">v1.5.0-beta.1 · Catatan rilis dan SHA-256</a>　·　Android 7.0+　·　<a href="LICENSE">GPL-3.0-only</a></sub>
+  <a href="https://github.com/knxxy205/Hermes-Home/releases/download/v1.5.0-beta.2/Hermes-Home-v1.5.0-beta.2.apk"><img src="image/v1.4/download.png" width="188" alt="Unduh APK beta" /></a><br />
+  <sub><a href="https://github.com/knxxy205/Hermes-Home/releases/tag/v1.5.0-beta.2">v1.5.0-beta.2 · Catatan rilis dan SHA-256</a>　·　Android 7.0+　·　<a href="LICENSE">GPL-3.0-only</a></sub>
 </p>
 
 <p align="center">
   <a href="https://knxxy205.github.io/hermes-home-website/#demo"><strong>Coba demo</strong></a>　·　<a href="#mulai-pakai">Mulai pakai</a>　·　<a href="#pembaruan-aplikasi">Cara update</a>　·　<a href="docs/user-guide.md">Panduan lengkap</a>　·　<a href="CHANGELOG.md">Changelog</a>　·　<a href="https://github.com/knxxy205/Hermes-Home/issues">Laporkan bug</a>
 </p>
 
-<p align="center"><sub>Sudah pakai versi resmi 1.4? Buka <strong>Setelan → Pembaruan aplikasi → Cek pembaruan</strong>.</sub></p>
+<p align="center"><sub>Sudah pakai beta GitHub sebelumnya? Buka <strong>Setelan → Pembaruan aplikasi → Cek pembaruan</strong>.</sub></p>
 
 ## Yang baru di 1.5
 
@@ -57,7 +57,7 @@ Pilih satu dari **sembilan maskot** untuk tiap profil server. Di Berkas, kamu bi
 
 ## Mulai pakai
 
-Pasang APK resmi dari [rilis terbaru](https://github.com/knxxy205/Hermes-Home/releases/latest), lalu buka kunci aplikasi. Kamu bisa mulai dari salah satu cara ini.
+Pasang APK resmi dari [rilis terbaru](https://github.com/knxxy205/Hermes-Home/releases/tag/v1.5.0-beta.2), lalu buka kunci aplikasi. Kamu bisa mulai dari salah satu cara ini.
 
 ### Coba tanpa server
 
@@ -81,9 +81,33 @@ Contoh: buka `compose.yaml` di **Berkas**, pilih **Tanya Hermes**, lalu periksa 
 
 Tombol **+** di chat menerima foto hingga **25 MB** per gambar atau file teks UTF-8 hingga **512 KB**, termasuk `.md` dan `.txt`. Gunakan model yang mendukung gambar untuk foto. Perintah dari chat perlu konfirmasi sebelum dijalankan di server. Untuk Terminal HP, perintah masuk ke editor agar bisa diperiksa dulu.
 
-## Coba di build Preview lokal
+## Yang baru di v1.5.0-beta.2
 
-Fitur berikut masih di tahap pengujian dan belum termasuk dalam APK 1.5 di GitHub.
+APK di atas bisa dipasang di atas beta GitHub sebelumnya tanpa menghapus data. Aplikasi **Preview** tetap terpasang terpisah.
+
+- **Chat di latar belakang.** Pindah aplikasi saat koneksi masih aktif dan dapatkan notifikasi saat balasan siap. Untuk agent lewat SSH, aktifkan **Tetap terhubung** di setelan Terminal.
+- **Kontrol AI langsung dari chat.** Ganti provider dan model, atur penalaran, antrekan pesan lanjutan, dan cek token serta biaya yang dilaporkan di **Setelan → Pemakaian AI**.
+- **Hermes Agent dan OpenClaw.** Hubungkan agent yang berjalan di server sendiri. Di Hermes Agent, pilih folder kerja untuk tiap obrolan.
+- **Cek server dan analisis hasil perintah.** Di mode Supervised, tinjau cek sistem atau Docker sebelum mengizinkan. Minta provider menganalisis hasil perintah langsung dari chat.
+- **Terminal dan SFTP.** Buka sesi tmux tersimpan, pantau transfer, dan pilih **Timpa**, **Simpan keduanya**, atau **Batal** saat nama file unggahan sudah ada.
+- **Catatan pembaruan.** Popup update muncul sekali per versi. Buka **Setelan → Pembaruan aplikasi** untuk melihat daftar lengkap perubahan saat rilis menyertakan catatan.
+
+<details>
+<summary><strong>Screenshot baru · Pembaruan, pemakaian AI, dan tmux</strong></summary>
+
+<p align="center">
+  <img src="image/v1.5/preview-update-popup.png" width="23%" alt="Popup pembaruan dengan satu poin utama dan tombol Nanti serta Lihat pembaruan" />
+  &nbsp;
+  <img src="image/v1.5/preview-update-details.png" width="23%" alt="Halaman Pembaruan aplikasi dengan catatan lengkap untuk beta contoh" />
+  &nbsp;
+  <img src="image/v1.5/preview-ai-usage.png" width="23%" alt="Pemakaian AI dalam tema gelap dengan data token contoh dari Hermes Agent dan OpenClaw" />
+  &nbsp;
+  <img src="image/v1.5/preview-tmux.png" width="23%" alt="Pilihan koneksi terminal untuk SSH biasa, sesi tmux baru, dan sesi tersimpan" />
+</p>
+
+<sub>Diambil dari tampilan aplikasi Android dengan data contoh.</sub>
+
+</details>
 
 1. Di chat kosong, ketuk **Sambungkan Hermes Agent**. Dari obrolan yang sudah berjalan, buka **nama koneksi di header → Kelola agent SSH**. Pilih **Atur profil SSH** jika belum ada server atau **Ganti** untuk memilih profil lain. Saat kembali ke Hermes, panel koneksi terbuka lagi.
 2. Ketuk **Cek koneksi** dan verifikasi sidik jari SSH saat pertama terhubung. Hermes memakai port API 8642 secara bawaan. Jika berbeda, ketuk **Port API** dan isi port yang dipakai layanan di server. Dashboard web punya port sendiri. Jika diminta, masukkan `API_SERVER_KEY` milik Hermes. Buka **Cara menghubungkan agent** jika API belum aktif. Untuk memakai OpenClaw, pilih kartunya dan pastikan Chat Completions aktif di gateway (port bawaan 18789).

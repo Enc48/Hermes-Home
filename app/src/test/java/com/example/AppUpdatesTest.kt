@@ -39,6 +39,38 @@ class AppUpdatesTest {
         assertEquals(next, AppUpdate.decode(next.encode()))
     }
 
+    @Test fun updateKeepsBoundedLocalizedHighlightsFromTheMatchingRelease() {
+        val older = next.copy(code = next.code - 1, tag = "v1.5.0-beta.1")
+        val body = """
+            <!-- hermes-version-code: ${next.code} -->
+            - Outside the highlights
+
+            ### Yang baru
+            - Balasan chat di latar belakang.
+            - ${"x".repeat(241)}
+
+            ### What's new in 1.5.0 beta
+            ${(1..7).joinToString("\n            ") { "- Highlight $it" }}
+
+            **Upgrading**
+            - Outside the highlights again
+        """.trimIndent()
+        val releases = JSONArray().put(release(next).put("body", body)).put(release(older))
+        val update = checkNotNull(findUpdate(releases, older.code - 1, false))
+        assertEquals(next.tag, update.tag)
+        assertEquals(listOf("Balasan chat di latar belakang."), update.highlightsId)
+        assertEquals((1..6).map { "Highlight $it" }, update.highlightsEn)
+        assertEquals(update, AppUpdate.decode(update.encode()))
+    }
+
+    @Test fun olderCacheWithoutHighlightsRemainsReadable() {
+        val oldCache = JSONObject(next.encode()).apply {
+            remove("highlightsId")
+            remove("highlightsEn")
+        }
+        assertEquals(next, AppUpdate.decode(oldCache.toString()))
+    }
+
     @Test fun untrustedOrIncompleteAssetsNeverBecomeUpdates() {
         fun bad(field: String, value: Any) = release(next).apply {
             getJSONArray("assets").getJSONObject(0).put(field, value)
@@ -101,6 +133,9 @@ class AppUpdatesTest {
         UpdateStatus.record(context, next, background = true)
         assertFalse(UpdateStatus.unseen(context))
         assertFalse(manager.activeNotifications.any { it.notification.channelId == "app_updates" })
+        val newer = next.copy(code = next.code + 1, tag = "v1.5.0-beta.3")
+        UpdateStatus.record(context, newer, background = true)
+        assertTrue(UpdateStatus.unseen(context))
         UpdateStatus.record(context, null, background = false)
         assertNull(UpdateStatus.cached(context))
     }
