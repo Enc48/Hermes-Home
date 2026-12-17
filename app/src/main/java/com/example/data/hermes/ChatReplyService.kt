@@ -29,28 +29,19 @@ class ChatReplyService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStart = startId
         val running = ChatReplies.shared.running
+        val turn = running.value
         // Android still requires foreground promotion when a reply beats service startup.
-        // Reuse the current result silently or immediately remove a neutral status.
-        val late = running.value == null
-        val manager = getSystemService(NotificationManager::class.java)
-        val result = if (late && unreadSession != null) runCatching {
-            manager.activeNotifications.firstOrNull {
-                it.id == ID && it.tag == null && it.notification.flags and Notification.FLAG_ONGOING_EVENT == 0
-            }?.notification?.clone()?.apply { this.flags = this.flags or Notification.FLAG_ONLY_ALERT_ONCE }
-        }.getOrNull() else null
+        // Do it with a neutral progress item, never the separately posted result.
         try {
-            val status = result?.clone() ?: notification(this, actionNeeded = needsInput(running.value), idle = late)
+            val status = notification(this, actionNeeded = needsInput(turn), idle = turn == null)
             ServiceCompat.startForeground(this, ID, status,
                 if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0)
-            if (late) {
-                stopForeground(if (result == null) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
-                if (result != null && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
-                    manager.notify(ID, result)
-                }
+            if (turn == null) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelfResult(startId)
                 return START_NOT_STICKY
             }
-            lastAction = needsInput(running.value)
+            lastAction = needsInput(turn)
             promoted = true
             owner = this
         } catch (_: RuntimeException) {
@@ -97,7 +88,8 @@ class ChatReplyService : Service() {
         lease?.let { if (it.isHeld) it.release() }
         if (owner === this) owner = null
         if (promoted) {
-            stopForeground(STOP_FOREGROUND_DETACH)
+            // NotificationManager.cancel cannot remove an item Android still owns as foreground.
+            stopForeground(STOP_FOREGROUND_REMOVE)
             promoted = false
         }
         stopSelfResult(lastStart)
@@ -119,6 +111,9 @@ class ChatReplyService : Service() {
     internal companion object {
         const val OPEN = "com.example.OPEN_HERMES_CHAT"
         const val ID = 7410
+        // Foreground removal and posting are asynchronous in Android. A late service
+        // start or stop must never overwrite or remove a completed reply notification.
+        const val RESULT_ID = 7411
         private const val CHANNEL = "chat_reply"
         // All transitions run on Main. Session IDs stay in memory, never in a notification.
         private var owner: ChatReplyService? = null
@@ -130,7 +125,7 @@ class ChatReplyService : Service() {
         fun begin(context: Context) {
             unreadSession = null
             val manager = context.getSystemService(NotificationManager::class.java)
-            manager.cancel(ID + 1)
+            manager.cancel(RESULT_ID)
             manager.cancel(ID)
         }
 
@@ -141,14 +136,15 @@ class ChatReplyService : Service() {
             val manager = context.getSystemService(NotificationManager::class.java)
             // A muted or disabled result channel must not leave the previous progress item behind.
             manager.cancel(ID)
-            if (success != null) runCatching { ready(context, success, actionNeeded) }.onFailure { manager.cancel(ID) }
+            manager.cancel(RESULT_ID)
+            if (success != null) runCatching { ready(context, success, actionNeeded) }.onFailure { manager.cancel(RESULT_ID) }
         }
 
         fun opened(context: Context, session: String? = null) {
             if (session != null && unreadSession != null && unreadSession != session) return
             unreadSession = null
             val manager = context.getSystemService(NotificationManager::class.java)
-            manager.cancel(ID + 1)
+            manager.cancel(RESULT_ID)
             if (ChatReplies.shared.running.value == null) manager.cancel(ID)
         }
 
@@ -161,8 +157,8 @@ class ChatReplyService : Service() {
 
         fun ready(context: Context, success: Boolean = true, actionNeeded: Boolean = false) {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
-                context.getSystemService(NotificationManager::class.java).notify(ID, notification(context, complete = true, success = success, actionNeeded = actionNeeded))
-            } else context.getSystemService(NotificationManager::class.java).cancel(ID)
+                context.getSystemService(NotificationManager::class.java).notify(RESULT_ID, notification(context, complete = true, success = success, actionNeeded = actionNeeded))
+            } else context.getSystemService(NotificationManager::class.java).cancel(RESULT_ID)
         }
 
         fun notification(context: Context, complete: Boolean = false, success: Boolean = true, actionNeeded: Boolean = false, idle: Boolean = false): Notification {

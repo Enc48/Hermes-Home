@@ -288,11 +288,10 @@ fun HermesChatScreen(
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    val reading = isTabActive && resumed && sessionLoaded && !showHistorySheet && !modelPicker && !agentPicker && !agentSheet && !wrongTarget
-    if (reading) DisposableEffect(replies, currentSessionId) {
-        val viewer = Any()
-        replies.viewing(context, viewer, currentSessionId)
-        onDispose { replies.viewing(context, viewer, null) }
+    val chatVisible = isTabActive && sessionLoaded && !showHistorySheet && !modelPicker && !agentPicker && !agentSheet && !wrongTarget
+    val reading = chatVisible && resumed
+    if (chatVisible) DisposableEffect(replies, currentSessionId, owner) {
+        onDispose(replies.observeReader(context, owner.lifecycle, currentSessionId))
     }
     val visibleTurn = currentTurn?.takeIf { it.profile == profileId && !wrongTarget && it.agentId == connection?.id }
     val checks = visibleTurn?.takeIf { it.binding == binding }?.checks

@@ -57,7 +57,7 @@ internal object SshNotifications {
         .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
         .setOnlyAlertOnce(true)
 
-    fun ongoing(context: Context, status: TerminalStatus): Notification {
+    fun ongoing(context: Context, status: TerminalStatus, direct: PendingIntent? = null): Notification {
         val localized = AppLanguage.context(context)
         val notification = builder(context, STATUS_CHANNEL).setOngoing(true).setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
@@ -66,7 +66,9 @@ internal object SshNotifications {
             notification.setContentTitle(localized.getString(R.string.ssh_status_title))
                 .setContentText(if (status.offline) localized.getString(R.string.ssh_waiting_network)
                     else localized.getString(R.string.ssh_status_counts, status.connected, status.connecting))
-                .addAction(0, localized.getString(R.string.ssh_disconnect_action), activity(context, CONFIRM_DISCONNECT))
+                .addAction(NotificationCompat.Action.Builder(0, localized.getString(
+                    if (direct == null) R.string.ssh_disconnect_confirm else R.string.ssh_disconnect_action),
+                    direct ?: activity(context, CONFIRM_DISCONNECT)).setAuthenticationRequired(direct != null).build())
         } else {
             notification.setContentTitle(localized.getString(if (status.local) R.string.ssh_local_active else R.string.app_name))
                 .setContentText(localized.getString(R.string.ssh_open_terminal))
@@ -75,10 +77,10 @@ internal object SshNotifications {
     }
 
     // A permission or channel can be revoked between the check and notify().
-    fun update(context: Context, status: TerminalStatus) {
+    fun update(context: Context, status: TerminalStatus, direct: PendingIntent? = null) {
         if (!allowed(context)) return
         try {
-            context.getSystemService(NotificationManager::class.java).notify(STATUS_ID, ongoing(context, status))
+            context.getSystemService(NotificationManager::class.java).notify(STATUS_ID, ongoing(context, status, direct))
         } catch (_: SecurityException) { }
     }
 

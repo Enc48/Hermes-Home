@@ -651,7 +651,11 @@ class AgentChatTest {
         val replies = ChatReplies.shared
         val reader = Any()
         val id = ChatReplyService.ID
-        fun slot() = manager.activeNotifications.singleOrNull { it.id == id }?.notification
+        fun slot(): android.app.Notification? {
+            val items = manager.activeNotifications.filter { it.id == id || it.id == ChatReplyService.RESULT_ID }
+            assertTrue("Progress and completion must not coexist", items.size <= 1)
+            return items.singleOrNull()?.notification
+        }
         fun title(item: android.app.Notification?) = item?.extras?.getString(android.app.Notification.EXTRA_TITLE)
         val gate = java.util.concurrent.CountDownLatch(1)
         val service = org.robolectric.Robolectric.buildService(ChatReplyService::class.java).create()
@@ -686,6 +690,8 @@ class AgentChatTest {
                 assertEquals(0, requireNotNull(slot()).flags and android.app.Notification.FLAG_ONGOING_EVENT)
                 service.get().onStartCommand(null, 0, 2)
                 service.destroy()
+                // Simulate a delayed Android teardown after posting the result.
+                manager.cancel(id)
                 assertEquals(ready, title(slot()))
                 replies.viewing(context, reader, "different")
                 assertEquals(ready, title(slot()))
@@ -737,8 +743,8 @@ class AgentChatTest {
                 assertTrue(manager.activeNotifications.none { it.id == id })
                 gates.last().countDown()
                 waitFor { replies.running.value == null }
-                val result = manager.activeNotifications.single { it.id == id || it.id == id + 1 }
-                assertEquals(id, result.id)
+                val result = manager.activeNotifications.single { it.id == id || it.id == ChatReplyService.RESULT_ID }
+                assertEquals(ChatReplyService.RESULT_ID, result.id)
                 assertEquals(ChatReplyService.notification(context, true).extras.getString(android.app.Notification.EXTRA_TITLE),
                     result.notification.extras.getString(android.app.Notification.EXTRA_TITLE))
                 assertEquals(2, server.requestCount)
@@ -759,27 +765,28 @@ class AgentChatTest {
         assertTrue(manager.activeNotifications.none { it.id == id })
         org.robolectric.Shadows.shadowOf(context).denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         ChatReplyService.finished(context, "chat", true)
-        assertTrue(manager.activeNotifications.none { it.id == id })
+        assertTrue(manager.activeNotifications.none { it.id == id || it.id == ChatReplyService.RESULT_ID })
     }
 
-    @Test fun oneNotificationSlotReplacesRunningAndCleansLegacyCompletion() {
+    @Test fun completionRemovesProgressAndSurvivesLateForegroundCleanup() {
         org.robolectric.Shadows.shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         val manager = context.getSystemService(android.app.NotificationManager::class.java)
         val id = ChatReplyService.ID
-        manager.notify(id + 1, ChatReplyService.notification(context, complete = true))
-        ChatReplyService.opened(context)
-        manager.notify(id, ChatReplyService.notification(context))
+        manager.notify(ChatReplyService.RESULT_ID, ChatReplyService.notification(context, complete = true))
         for (success in listOf(true, false)) {
-            ChatReplyService.ready(context, success)
-            val only = manager.activeNotifications.single { it.id == id || it.id == id + 1 }
-            assertEquals(id, only.id)
+            ChatReplyService.begin(context)
+            assertTrue(manager.activeNotifications.none { it.id == ChatReplyService.RESULT_ID })
+            manager.notify(id, ChatReplyService.notification(context))
+            ChatReplyService.finished(context, "chat", success)
+            val only = manager.activeNotifications.single { it.id == id || it.id == ChatReplyService.RESULT_ID }
+            assertEquals(ChatReplyService.RESULT_ID, only.id)
             assertEquals(0, only.notification.flags and android.app.Notification.FLAG_ONGOING_EVENT)
             assertEquals(android.app.Notification.VISIBILITY_SECRET, only.notification.visibility)
             assertEquals(ChatReplyService.notification(context, true, success).extras.getString(android.app.Notification.EXTRA_TITLE),
                 only.notification.extras.getString(android.app.Notification.EXTRA_TITLE))
         }
         ChatReplyService.opened(context)
-        assertTrue(manager.activeNotifications.none { it.id == id || it.id == id + 1 })
+        assertTrue(manager.activeNotifications.none { it.id == id || it.id == ChatReplyService.RESULT_ID })
     }
 
     @Test fun stopOnServerAndLocalDetachAreDifferentActions() {

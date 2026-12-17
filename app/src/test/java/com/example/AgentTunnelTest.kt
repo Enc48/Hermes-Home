@@ -55,6 +55,46 @@ class AgentTunnelTest {
         AgentClient.send(config, agent, "sample", emptyList(), ChatMessage(role = "user", content = "Review", agentId = agent.id, remoteId = id),
             emptyList(), true, "", progress = progress)
 
+    @Test fun hermesQuestionCardsUseProviderFormatForRunsAndPhotos() = fixture { config, http ->
+        val agent = localAgent(http)
+        val prompt = ChatMessage(role = "user", content = "adat coba pake question tool", agentId = agent.id)
+        val form = """{"type":"question","questions":[{"question":"Adat mana?","options":["Bali","Minang"]},{"question":"Topik?","options":["Pakaian","Upacara"],"multiple":true}]}"""
+        http.reply(runFlags)
+        http.reply("""{"run_id":"run_card"}""")
+        http.reply("""{"run_id":"run_card","status":"completed","output":${JSONObject.quote(form)}}""")
+        val result = AgentClient.send(config, agent, "demo", emptyList(), prompt, emptyList(), false, "", progress = RunProgress())
+        val cards = checkNotNull(questions(result.text))
+        assertEquals(2, cards.size)
+        assertEquals(listOf("Bali", "Minang"), cards.first().options)
+        assertTrue(cards.last().multiple)
+        http.takeRequest()
+        val run = JSONObject(http.takeRequest().body.readUtf8())
+        assertTrue(run.getString("instructions").contains("built-in Question Tool"))
+        assertTrue(run.getString("input").endsWith(prompt.content))
+        assertTrue(run.getString("input").contains("No server tool is needed"))
+        http.takeRequest()
+        http.reply("""{"choices":[{"message":{"content":${JSONObject.quote(form)}}}]}""")
+        val photo = AgentClient.send(config, agent, "demo", emptyList(), prompt.copy(hasPhoto = true), listOf("AAAA"), false, "")
+        assertEquals(cards, questions(photo.text))
+        val messages = JSONObject(http.takeRequest().body.readUtf8()).getJSONArray("messages")
+        assertEquals(run.getString("instructions"), messages.getJSONObject(0).getString("content"))
+        val parts = messages.getJSONObject(1).getJSONArray("content")
+        assertEquals("image_url", parts.getJSONObject(0).getString("type"))
+        assertEquals(run.getString("input"), parts.getJSONObject(1).getString("text"))
+        val card = ChatMessage(role = "assistant", content = form, agentId = agent.id, questionAnswered = true)
+        val reply = ChatMessage(role = "user", content = "1. Bali\n2. Upacara", replyToId = card.id, agentId = agent.id)
+        http.reply("""{"choices":[{"message":{"content":"OK"}}]}""")
+        AgentClient.send(config, agent, "demo", listOf(prompt, card), reply, emptyList(), false, "")
+        assertEquals(5, http.requestCount)
+        val sent = http.takeRequest()
+        assertEquals("/v1/chat/completions", sent.path)
+        val rows = JSONObject(sent.body.readUtf8()).getJSONArray("messages")
+        val answer = rows.getJSONObject(rows.length() - 1)
+        assertEquals("user", answer.getString("role"))
+        assertTrue(answer.getString("content").endsWith(reply.content))
+        assertFalse(answer.getString("content").contains("No server tool is needed"))
+    }
+
     @Test fun hermesEffortReachesNativeRunsAndPhotoCompletionsOnlyWhenSet() = fixture { config, http ->
         val agent = localAgent(http).select(AgentModel("sample-model", "local"))
         val message = ChatMessage(role = "user", content = "Review", agentId = agent.id)
@@ -234,6 +274,116 @@ class AgentTunnelTest {
         assertEquals("git …", step.detail)
         assertEquals("TERMINAL/DONE", step.archive())
         assertEquals(4, http.requestCount)
+    }
+
+    @Test fun completedRunDoesNotWaitForTheEventStreamToClose() = fixture { config, http ->
+        http.reply(runFlags.replace("run_stop", "run_events_sse"))
+        http.reply("""{"run_id":"run_test"}""")
+        val preview = "data: {\"run_id\":\"run_test\",\"event\":\"message.delta\",\"delta\":\"Preview\"}\n\n"
+        // Keep the stream open beyond the deadline, but let the mock server detect
+        // the client disconnect on the next heartbeat rather than sleeping through shutdown.
+        val heartbeat = ":" + " ".repeat(preview.length - 3) + "\n\n"
+        http.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream")
+            .setBody(preview + heartbeat.repeat(12))
+            .throttleBody(preview.toByteArray().size.toLong(), 1, java.util.concurrent.TimeUnit.SECONDS))
+        http.reply("""{"run_id":"run_test","status":"completed","output":"Final"}""")
+        val result = withTimeout(6_000) { chat(config, localAgent(http), RunProgress()) }
+        assertEquals("Final", result.text)
+        assertEquals(4, http.requestCount)
+        assertEquals(1, List(4) { http.takeRequest() }.count { it.method == "POST" })
+    }
+
+    @Test fun backgroundRunRecoversStatusWithoutResubmitting() = fixture { config, http ->
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        org.robolectric.Shadows.shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        val replies = ChatReplies.shared
+        val agent = localAgent(http)
+        val tunnel = replies.newTunnel()
+        val service = org.robolectric.Robolectric.buildService(ChatReplyService::class.java).create()
+        http.reply(runFlags)
+        http.reply("""{"run_id":"run_test"}""")
+        repeat(2) { http.enqueue(MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST)) }
+        http.reply("""{"run_id":"run_test","status":"completed","output":"Recovered"}""")
+        try {
+            val message = ChatMessage(role = "user", content = "Test", agentId = agent.id)
+            val request = ChatRequest("run-chat", "profile", config, agent, HermesApiClient(), AppPreferences(),
+                emptyList(), message, null, tunnel, null, emptyMap(), "cancelled", "")
+            // JVM has no AndroidKeyStore. Exercise the Runs path and notification cleanup even when saving fails.
+            replies.start(context, com.example.data.security.EncryptedStorage(context), request)
+            service.get().onStartCommand(null, 0, 1)
+            val turn = checkNotNull(replies.running.value)
+            withTimeout(15_000) {
+                while (http.requestCount < 3) { main.idle(); delay(10) }
+                replies.background(context)
+                tunnel.clear()
+                while (replies.running.value != null) { main.idle(); delay(10) }
+            }
+            assertEquals("Recovered", replies.result.value?.message?.content)
+            assertNull(turn.reconnect.notice.value)
+            assertTrue(manager.activeNotifications.none { it.id == ChatReplyService.ID })
+            assertTrue(manager.activeNotifications.any { it.id == ChatReplyService.RESULT_ID })
+            assertEquals(5, http.requestCount)
+            val requests = List(5) { http.takeRequest() }
+            assertEquals(listOf("GET", "POST", "GET", "GET", "GET"), requests.map { it.method })
+            assertTrue(requests.drop(2).all { it.path == "/v1/runs/run_test" })
+        } finally {
+            service.destroy()
+            replies.running.value?.cancel()
+            replies.result.value?.let { replies.consume(it) }
+            ChatReplyService.opened(context)
+        }
+    }
+
+    @Test fun hermesAgentFinishesWaitingInChatAndInBackground() = fixture { config, http ->
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        org.robolectric.Shadows.shadowOf(context).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        val replies = ChatReplies.shared
+        val owner = object : androidx.lifecycle.LifecycleOwner {
+            override val lifecycle = androidx.lifecycle.LifecycleRegistry(this)
+        }
+        val removeReader = replies.observeReader(context, owner.lifecycle, "agent-chat")
+        val agent = localAgent(http)
+        SshBackgroundPolicy.setKeepConnected(context, true)
+        try {
+            for (stage in listOf("reading", "paused", "stopped")) {
+                val background = stage != "reading"
+                val service = org.robolectric.Robolectric.buildService(ChatReplyService::class.java).create()
+                val first = "data: {\"choices\":[{\"delta\":{\"content\":\"Final\"}}]}\n\n"
+                http.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream")
+                    .setBody(first + "data: [DONE]\n\n").setBodyDelay(250, java.util.concurrent.TimeUnit.MILLISECONDS))
+                val message = ChatMessage(role = "user", content = "Test", agentId = agent.id)
+                val request = ChatRequest("agent-chat", "profile", config, agent, HermesApiClient(), AppPreferences(),
+                    emptyList(), message, null, null, null, emptyMap(), "cancelled", "")
+                owner.lifecycle.currentState = androidx.lifecycle.Lifecycle.State.RESUMED
+                replies.start(context, null, request)
+                service.get().onStartCommand(null, 0, 1)
+                if (background) owner.lifecycle.currentState = androidx.lifecycle.Lifecycle.State.STARTED
+                if (stage == "stopped") replies.background(context)
+                assertTrue(manager.activeNotifications.any { it.id == ChatReplyService.ID })
+                withTimeout(10_000) {
+                    while (replies.running.value != null) { main.idle(); delay(10) }
+                }
+                service.destroy()
+                assertEquals("Final", replies.result.value?.message?.content)
+                assertTrue(manager.activeNotifications.none { it.id == ChatReplyService.ID })
+                val result = manager.activeNotifications.singleOrNull { it.id == ChatReplyService.RESULT_ID }
+                assertEquals(background, result != null)
+                if (background) assertEquals("chat_reply_result", result?.notification?.channelId)
+                owner.lifecycle.currentState = androidx.lifecycle.Lifecycle.State.RESUMED
+                assertTrue(manager.activeNotifications.none { it.id == ChatReplyService.RESULT_ID })
+            }
+            assertEquals(3, http.requestCount)
+        } finally {
+            removeReader()
+            replies.running.value?.cancel()
+            replies.result.value?.let { replies.consume(it) }
+            ChatReplyService.opened(context)
+            SshBackgroundPolicy.reset(context)
+        }
     }
 
     @Test fun discoveryChecksOnlyTheSelectedPortWithoutCredentialsOrChat() = fixture { config, http ->

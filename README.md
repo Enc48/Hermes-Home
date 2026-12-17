@@ -77,6 +77,12 @@ Open a text file in **Files → Ask Hermes**. Check the draft and destination, r
 
 **Providers:** OpenAI, Gemini, Claude, OpenRouter, 9router and custom OpenAI-compatible endpoints. [Model selection and chat commands →](docs/user-guide.md#providers-and-models)
 
+## Changes prepared for v1.5.0-beta.3
+
+- **Question Tool in Hermes Agent** uses the same interactive question cards as Provider mode, with selectable options and a custom answer.
+- Enable one-tap Terminal SSH disconnect in Settings to close remote sessions and stop reconnect attempts from the notification when the phone is unlocked.
+- Background Agent replies clear the waiting notification, and Settings → Updates shows the installed version's notes even when no new APK is available.
+
 ## New in v1.5.0-beta.2
 
 The signed APK above can update the previous GitHub beta while keeping its app data. The separate **Preview** app still installs alongside it.

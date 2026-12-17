@@ -84,7 +84,7 @@ private suspend fun AgentHttp.monitorRun(id: String, path: String, features: Fea
         var stopping = false
         while (true) {
             ensureActive()
-            val status = parse(request(path))
+            val status = parse(runStatus(path))
             progress.reconnect?.connected()
             if (status.opt("run_id") != id) throw AgentError(Reason.INCOMPATIBLE)
             when (status.optString("status")) {

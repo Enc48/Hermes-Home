@@ -6,7 +6,7 @@ on:
       beta_number:
         description: Beta sequence number for this app version
         type: string
-        default: '1'
+        default: '3'
         required: true
       publish:
         description: Publish the verified APK as a GitHub prerelease
@@ -26,7 +26,6 @@ jobs:
     outputs:
       tag: ${{ steps.metadata.outputs.tag }}
       version: ${{ steps.metadata.outputs.version }}
-      version_code: ${{ steps.metadata.outputs.version_code }}
       filename: ${{ steps.metadata.outputs.filename }}
     steps:
       - uses: actions/checkout@v5
@@ -53,7 +52,7 @@ jobs:
           test -n "$APP_VERSION"
           VERSION_CODE=$(sed -n 's/.*versionCode = \([0-9]*\).*/\1/p' app/build.gradle.kts | head -n 1)
           test -n "$VERSION_CODE"
-          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          grep -Fxq "<!-- hermes-version-code: ${VERSION_CODE} -->" app/src/main/assets/whats-new.md
           test -s PRIVACY.md
           test -s SECURITY.md
           test -s LICENSE
@@ -161,6 +160,7 @@ jobs:
     if: inputs.publish
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
           name: hermes-home-signed-release-beta
@@ -169,31 +169,17 @@ jobs:
         env:
           RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
           APK_FILENAME: ${{ needs.prepare.outputs.filename }}
-          VERSION_CODE: ${{ needs.prepare.outputs.version_code }}
         run: |
-          # The Android updater reads the bullet lists under the two localized headings.
-          cat > "$RUNNER_TEMP/release-notes.md" <<EOF
-          <!-- hermes-version-code: ${VERSION_CODE} -->
-
+          {
+          cat <<EOF
           Manage your homeserver from Android with SSH, SFTP, and self-hosted Hermes chat.
 
           **[Download Hermes Home for Android](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/${APK_FILENAME})** · Android 7.0+
 
-          ### Yang baru
-          - Chat bisa lanjut saat kamu pindah aplikasi selama koneksi tetap aktif. Notifikasi muncul saat balasan siap jika diizinkan.
-          - Ganti provider, model, dan tingkat penalaran dari chat. Lihat pemakaian AI di Setelan.
-          - Hubungkan Hermes Agent atau OpenClaw dan antrekan pesan. Di Hermes Agent, kamu bisa memilih folder kerja.
-          - Tinjau permintaan cek sistem atau Docker di mode Supervised. Analisis hasil perintah langsung dari chat.
-          - Kelola sesi tmux dan pantau transfer SFTP. Jika nama file unggahan sudah ada, pilih Timpa, Simpan keduanya, atau Batal.
-          - Popup update muncul sekali per versi. Buka Setelan untuk melihat daftar lengkap perubahan.
-
-          ### What's new
-          - Chat can continue when you switch apps while the connection stays active. When allowed, a notification lets you know the reply is ready.
-          - Switch providers, models, and reasoning levels from chat. View AI usage in Settings.
-          - Connect Hermes Agent or OpenClaw and queue messages. Choose a working folder in Hermes Agent.
-          - Review system or Docker check requests in Supervised mode. Analyze command output directly from chat.
-          - Manage tmux sessions and track SFTP transfers. If an upload name already exists, choose Replace, Keep both, or Cancel.
-          - The update popup appears once per version. Open Settings for the full list of changes.
+          EOF
+          # Keep the APK's notes and GitHub's localized update bullets in sync.
+          cat app/src/main/assets/whats-new.md
+          cat <<EOF
 
           **Upgrading:** Install the signed APK over your existing GitHub beta. If you use the separate Preview app, this release installs alongside it. Do not clear data or uninstall to work around a signature mismatch.
 
@@ -201,6 +187,7 @@ jobs:
 
           Check SHA256SUMS.txt for the APK checksum and signature.txt for the signing certificate. [Matching source archive](https://github.com/${GITHUB_REPOSITORY}/archive/${GITHUB_SHA}.zip) · [Privacy policy](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/PRIVACY.md)
           EOF
+          } > "$RUNNER_TEMP/release-notes.md"
 
       - name: Publish prerelease
         env:

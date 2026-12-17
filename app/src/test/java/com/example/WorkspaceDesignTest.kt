@@ -544,6 +544,22 @@ class WorkspaceDesignTest {
         compose.onNodeWithTag("update_version").assertDoesNotExist()
     }
 
+    @Test fun updateScreenShowsInstalledReleaseNotesWithoutAnAvailableApk() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        com.example.data.update.UpdateStatus.record(context, null, background = false)
+        val notes = checkNotNull(com.example.data.update.installedReleaseNotes(context))
+        assertEquals(4, notes.indonesian.size)
+        assertEquals(4, notes.english.size)
+        settings(true, compact = false)
+        openDetail("updates")
+        compose.onNodeWithText("Yang baru di versi terpasang").assertIsDisplayed()
+        compose.onNodeWithText(notes.indonesian.first()).assertIsDisplayed()
+        compose.onNodeWithText(notes.english.first()).assertDoesNotExist()
+        compose.onNodeWithTag("download_update").assertDoesNotExist()
+        compose.onNodeWithTag("install_update").assertDoesNotExist()
+        compose.onNodeWithTag("check_update").assertIsEnabled()
+    }
+
     @Test fun profilePopupsAndOfflineDocumentsCanBeDismissed() {
         settings(true, compact = false)
         openDetail("connection")

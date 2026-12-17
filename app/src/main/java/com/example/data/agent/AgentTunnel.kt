@@ -166,7 +166,7 @@ internal suspend fun Session.installedAgents(): Set<String> {
     return emptySet()
 }
 
-internal class AgentHttp(session: Session, private val target: AgentTarget, private val secret: String) {
+internal class AgentHttp(private val session: Session, private val target: AgentTarget, private val secret: String) {
     // Once an HTTP body may have left the phone a failure is ambiguous. Never re-submit it.
     @Volatile var sentBody = false
         private set
@@ -177,6 +177,15 @@ internal class AgentHttp(session: Session, private val target: AgentTarget, priv
 
     suspend fun request(path: String, json: JSONObject? = null, slow: Boolean = false): String =
         exchange(path, json, slow, "application/json") { it.readAgentBody() }
+
+    // Each GET opens its own direct-tcpip channel. A single channel can fail while SSH is healthy.
+    suspend fun runStatus(path: String): String = try {
+        request(path)
+    } catch (error: AgentError) {
+        if (error.reason != AgentError.Reason.UNAVAILABLE || !session.isConnected) throw error
+        kotlinx.coroutines.delay(350)
+        request(path)
+    }
 
     suspend fun runEvents(path: String, receive: (JSONObject) -> Unit) =
         exchange(path, null, true, "text/event-stream") { response ->
