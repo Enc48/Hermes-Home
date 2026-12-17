@@ -13,6 +13,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import com.example.data.hermes.HermesApiClient
+import com.example.data.hermes.ChatUsage
+import com.example.data.hermes.UsageCount
 import com.example.data.model.ServerConfig
 import com.example.data.model.HostMascot
 import com.example.data.preferences.AppPreferences
@@ -22,6 +24,8 @@ import com.example.data.security.EncryptedStorage
 import com.example.data.ssh.SshTerminalManager
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.terminal.TerminalScreen
+import com.example.ui.terminal.TerminalShortcut
+import com.example.ui.terminal.TerminalShortcutStore
 import com.example.ui.theme.MyApplicationTheme
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -128,6 +132,102 @@ class WorkspaceDesignTest {
             compose.onNodeWithTag("close_terminal_session").performClick()
             compose.onNodeWithText("Batal").performClick()
             assertEquals(2, manager.sessions.value.size)
+        } finally { manager.destroy() }
+    }
+
+    @Test fun renameAndCloseTargetTheChosenTabEvenWhenItsIndexChanges() {
+        val manager = SshTerminalManager().withTestPty()
+        try {
+            manager.openTestPty()
+            val other = manager.createSession(title = "Other")
+            manager.openTestPty()
+            val active = manager.createSession(title = "Active")
+            manager.openTestPty()
+            compose.setContent { MyApplicationTheme { TerminalScreen(manager, ServerConfig()) } }
+            compose.onNodeWithTag("terminal_session_picker").performClick()
+            compose.onNodeWithTag("session_options_1").performClick()
+            compose.onNodeWithTag("disconnect_ssh_button").assertDoesNotExist()
+            compose.onNodeWithTag("rename_session").performClick()
+            compose.onNodeWithTag("session_panel").assertDoesNotExist()
+            capturePanel("rename_session_panel")
+            compose.onNodeWithContentDescription("Kosongkan nama").performClick()
+            compose.onNodeWithTag("session_name").performTextReplacement("    ")
+            compose.onNodeWithTag("confirm_session_action").assertIsNotEnabled()
+            compose.onNodeWithTag("session_name").performTextReplacement("x".repeat(61))
+            compose.onNodeWithTag("session_name").assertTextContains("x".repeat(60))
+            compose.onNodeWithTag("session_name").performTextReplacement("  Local  ")
+            compose.onNodeWithTag("confirm_session_action").performClick()
+            compose.onNodeWithTag("pick_session_2").assertIsSelected()
+            assertEquals("Local", other.title.value)
+            assertEquals("Active", active.title.value)
+            compose.onNodeWithTag("session_options_1").performClick()
+            compose.onNodeWithTag("close_session").performClick()
+            compose.onNodeWithText("Tutup sesi “Local”?").assertIsDisplayed()
+            capturePanel("close_session_panel")
+            compose.runOnIdle { manager.closeSession(0) }
+            compose.onNodeWithTag("confirm_session_action").performClick()
+            assertEquals(listOf(active), manager.sessions.value)
+            assertEquals(active, manager.activeSession.value)
+            compose.onNodeWithContentDescription("Menu terminal").performClick()
+            compose.onNodeWithText("Ganti nama sesi").performClick()
+            compose.onNodeWithTag("session_name").performTextReplacement("Discard")
+            compose.onNodeWithText("Batal").performClick()
+            compose.onNodeWithTag("terminal_session_picker").assertTextContains("Active")
+        } finally { manager.destroy() }
+    }
+
+    @Test fun shortcutGridDragsAndSavesWithoutTypingIntoTheTerminal() {
+        val pty = TestPty()
+        val manager = SshTerminalManager().apply { localFactory = { _, _, _ -> pty } }
+        val extra = androidx.compose.runtime.mutableStateOf(true)
+        lateinit var context: Context
+        fun edit() {
+            if (compose.onAllNodesWithTag("terminal_tray").fetchSemanticsNodes().isEmpty()) compose.onNodeWithTag("terminal_keypad").performClick()
+            compose.onNodeWithTag("edit_shortcuts_tab").assertIsDisplayed().performClick()
+        }
+        fun left(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.left
+        try {
+            manager.openTestPty()
+            compose.setContent {
+                context = LocalContext.current
+                MyApplicationTheme { TerminalScreen(manager, ServerConfig(), preferences = AppPreferences(extraKeys = extra.value)) }
+            }
+            org.junit.Assert.assertTrue(left("shortcut_ctrl_c") < left("shortcut_menu"))
+            edit()
+            compose.onNodeWithTag("shortcut_grid").assertIsDisplayed()
+            compose.waitForIdle()
+            capturePanel("shortcut_panel", "shortcuts")
+            compose.onNodeWithTag("edit_shortcut_snippets").performClick()
+            compose.onNodeWithTag("shortcut_first").performClick().assertIsNotEnabled()
+            compose.onNodeWithTag("shortcut_move_right").performClick()
+            compose.onNodeWithTag("shortcut_move_left").performClick()
+            compose.onNodeWithText("Batal").performClick()
+            assertEquals(TerminalShortcut.entries, TerminalShortcutStore(context).read())
+            edit()
+            val menu = compose.onNodeWithTag("edit_shortcut_menu")
+            val delta = left("edit_shortcut_ctrl_c") - left("edit_shortcut_menu")
+            menu.performTouchInput {
+                down(center)
+                moveTo(androidx.compose.ui.geometry.Offset(center.x + delta, center.y), delayMillis = 220)
+                up()
+            }
+            menu.assertIsSelected()
+            compose.onNodeWithTag("shortcut_first").assertIsNotEnabled()
+            compose.onNodeWithTag("confirm_session_action").performClick()
+            org.junit.Assert.assertTrue(left("shortcut_menu") < left("shortcut_ctrl_c"))
+            assertEquals(TerminalShortcut.MENU, TerminalShortcutStore(context).read().first())
+            compose.runOnIdle { extra.value = false }
+            compose.onNodeWithTag("shortcut_ctrl").assertDoesNotExist()
+            compose.onNodeWithTag("shortcut_ctrl_c").assertIsDisplayed()
+            edit()
+            compose.onNodeWithTag("edit_shortcut_ctrl").assertExists()
+            compose.onNodeWithTag("reset_shortcuts").performClick()
+            compose.onNodeWithTag("confirm_session_action").performClick()
+            assertEquals(TerminalShortcut.entries, TerminalShortcutStore(context).read())
+            org.junit.Assert.assertTrue(pty.input.tryReceive().isFailure)
+            compose.onNodeWithTag("shortcut_ctrl_c").performClick()
+            val bytes = kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(5000) { pty.input.receive() } }
+            org.junit.Assert.assertArrayEquals(byteArrayOf(3), bytes)
         } finally { manager.destroy() }
     }
 
@@ -422,6 +522,41 @@ class WorkspaceDesignTest {
         compose.onNodeWithTag("document_text").performTouchInput { swipeUp() }
         compose.onNodeWithTag("close_document").assertIsDisplayed().performClick()
         compose.onNodeWithTag("document_reader").assertDoesNotExist()
+    }
+
+    @Test @Config(qualifiers = "w393dp-h895dp-mdpi")
+    fun usageFromSettingsFiltersServicesWithCostAndTokensOnly() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        ChatUsage.clear(context)
+        val now = System.currentTimeMillis()
+        for (day in listOf(27, 24, 23, 21, 19, 17, 16, 15, 14, 13, 12, 8, 4, 3, 2, 1, 0)) {
+            val n = 3000L + day * 1457L % 12000L
+            ChatUsage.record(context, "OpenClaw", UsageCount(1, 1, n, 1900, n + 1900, cached = 1800, cacheReports = 1,
+                priced = 1, usd = n / 100000.0), now - day * 86400000L, session = "session-$day")
+            if (day % 3 != 0) ChatUsage.record(context, "Hermes Agent", UsageCount(1, 1, n * 2, 5600, n * 2 + 5600),
+                now - day * 86400000L, session = "hermes-$day")
+        }
+        settings(dark = true, compact = false)
+        compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("settings_usage"))
+        compose.onNodeWithTag("settings_usage").performScrollTo().performClick()
+        compose.waitUntil(10000) { compose.onAllNodesWithTag("usage_chart").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("usage_period_2").assertIsSelected()
+        compose.waitForIdle()
+        capture("usage_tokens_demo")
+        compose.onNodeWithText("Biaya").performClick()
+        compose.onNodeWithTag("usage_total").assertTextContains("$", substring = true)
+        capture("usage_cost_demo")
+        compose.onNodeWithTag("usage_filter").performClick()
+        compose.onAllNodesWithText("OpenClaw").onLast().performClick()
+        compose.onNodeWithText("Hermes Agent").assertDoesNotExist()
+        compose.onNodeWithText("Batas").assertDoesNotExist()
+        compose.onNodeWithTag("usage_metric_0").assertIsSelected()
+        compose.onNodeWithText("24 jam").performClick()
+        compose.onNodeWithTag("usage_period_0").assertIsSelected()
+        compose.onNodeWithText("90 hari").performClick()
+        compose.onNodeWithTag("usage_period_3").assertIsSelected()
+        compose.onNodeWithTag("settings_back").performClick()
+        compose.onNodeWithTag("usage_panel").assertDoesNotExist()
     }
 
     @Test fun settingsChoiceSheetsShowCurrentOption() {

@@ -117,11 +117,38 @@ class LlmProviderTest {
         }
     }
 
+    @Test fun routerCatalogDetectsEffortOutsideKnownFamiliesAndRespectsOptOut() = runBlocking {
+        MockWebServer().use { server ->
+            val client = HermesApiClient()
+            val config = ServerConfig(hermesProvider = "openrouter", hermesBaseUrl = server.url("/v1").toString(),
+                hermesApiKey = "fixture", hermesModel = "sample/new-model")
+            server.enqueue(MockResponse().setBody("""{"data":[
+                {"id":"sample/new-model","reasoning":{"supported_efforts":["low","high"]}},
+                {"id":"sample/other","supported_parameters":["reasoning"]},
+                {"id":"openai/gpt-5","supported_parameters":["temperature"]}] }"""))
+            client.fetchAvailableModels(config).getOrThrow()
+            assertEquals("GET", server.takeRequest().method)
+            suspend fun send(target: ServerConfig, effort: String, expected: String?) {
+                server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"content":"OK"}}]}"""))
+                client.sendMessage("hello", emptyList(), target, reasoningEffort = effort).getOrThrow()
+                val payload = JSONObject(server.takeRequest().body.readUtf8())
+                assertEquals(expected, payload.optJSONObject("reasoning")?.getString("effort"))
+            }
+            send(config, "high", "high")
+            send(config, "medium", null)
+            send(config.copy(hermesModel = "sample/other"), "low", "low")
+            send(config.copy(hermesModel = "openai/gpt-5"), "high", null)
+            send(config.copy(hermesApiKey = "other-fixture"), "high", null)
+        }
+    }
+
     @Test fun reasoningEffortUsesProviderFieldOnlyForKnownSupportedModelFamilies() = runBlocking {
         MockWebServer().use { server ->
             val cases = listOf(
                 Triple("openai", "gpt-6-astra", "low"),
                 Triple("google", "gemini-3.8-flash", "medium"),
+                Triple("google", "models/gemini-3.5-flash", "high"),
+                Triple("google", "gemini-3.5-flash", "low"),
                 Triple("claude", "claude-opus-4-6", "high"),
                 Triple("openrouter", "anthropic/claude-opus-5.5", "medium"),
                 Triple("custom", "my-unknown-router-model", "high")

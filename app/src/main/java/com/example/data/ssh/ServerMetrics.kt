@@ -71,7 +71,19 @@ internal suspend fun readContainers(session: Session): List<DockerContainer> = w
     parseContainers(readProbe(session, DOCKER_COMMAND, 128 * 1024))
 }
 
-private suspend fun readProbe(session: Session, command: String, limit: Int): String = withContext(Dispatchers.IO) {
+internal const val TMUX_VERSION_COMMAND = "tmux -V"
+
+internal suspend fun supportsTmux(session: Session): Boolean =
+    readProbe(session, TMUX_VERSION_COMMAND, 1024).lineSequence().any { it.startsWith("tmux ") }
+
+internal suspend fun readTmuxHistory(session: Session, target: TmuxTarget): List<String> = withContext(Dispatchers.IO) {
+    // Exact session, current window and active pane. No shell input, mouse setting or paste buffer.
+    val command = "tmux capture-pane -p -S -1000 -t '=${target.name}:'"
+    readProbe(session, command, 512 * 1024, requireSuccess = true).trimEnd('\n', '\r')
+        .lineSequence().take(2048).map { it.take(4096) }.toList().asReversed()
+}
+
+private suspend fun readProbe(session: Session, command: String, limit: Int, requireSuccess: Boolean = false): String = withContext(Dispatchers.IO) {
     val channel = session.openChannel("exec") as ChannelExec
     try {
         channel.setCommand(command)
@@ -89,7 +101,12 @@ private suspend fun readProbe(session: Session, command: String, limit: Int): St
                 } else if (channel.isClosed) break else delay(50)
             }
             // An empty successful list is different from a missing CLI or denied socket.
+            if (requireSuccess && channel.exitStatus != 0) throw IOException("History unavailable")
             if (command == DOCKER_COMMAND && channel.exitStatus != 0) throw IOException("Docker unavailable")
+            if (command == TMUX_VERSION_COMMAND) {
+                if (channel.exitStatus < 0) throw IOException("SSH closed before tmux returned a status")
+                if (channel.exitStatus != 0) return@withTimeoutOrNull ""
+            }
             bytes.toString("UTF-8")
         } ?: throw IOException("Probe timed out")
     } finally {

@@ -80,7 +80,7 @@ private fun RoundIcon(icon: ImageVector, description: String? = null) {
     }
     Box(Modifier.size(38.dp).background(colors.surface, CircleShape)
         .border(1.dp, colors.outlineVariant, CircleShape), contentAlignment = Alignment.Center) {
-        Icon(icon, description, Modifier.size(18.dp), tint = colors.primary)
+        MiniArt(if (icon == Icons.Default.Dns) R.drawable.pal_server_mini else R.drawable.pal_refresh, description, 26)
     }
 }
 
@@ -301,7 +301,7 @@ internal fun ServicesHeader(count: Int, failed: Boolean, enabled: Boolean, onAdd
                 }, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
             Box(Modifier.size(39.dp).background(colors.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Add, tr("Tambah layanan", "Add service"), tint = colors.primary, modifier = Modifier.size(20.dp))
+                MiniArt(R.drawable.pal_plus, tr("Tambah layanan", "Add service"), 24)
             }
         }
     }

@@ -7,20 +7,35 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 object SshSessionHost {
     private var scope: CoroutineScope? = null
     private var instance: SshTerminalManager? = null
+
+    // MainActivity is the app's only activity. Track visibility across overlapping instances.
+    private var startedActivities = 0
+
+    internal fun activityStarted() { startedActivities++ }
+
+    internal fun activityStopped(context: Context, changingConfiguration: Boolean): Boolean {
+        startedActivities--
+        val background = startedActivities == 0 && !changingConfiguration
+        if (background && !SshBackgroundPolicy.keepConnected(context)) instance?.disconnectRemoteSessions(SshStop.BACKGROUND)
+        return background
+    }
 
     @Synchronized fun manager(context: Context): SshTerminalManager {
         instance?.let { return it }
         val app = context.applicationContext
         val owner = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope = owner
-        return SshTerminalManager(owner) {
-            runCatching { ContextCompat.startForegroundService(app, Intent(app, SshConnectionService::class.java)) }
-                .onFailure { android.util.Log.w("SshSessionHost", "Cannot start SSH foreground service", it) }
-        }.also { instance = it }
+        return SshTerminalManager(owner, onUnexpectedLoss = {
+            owner.launch { SshNotifications.unexpectedLoss(app) }
+        }, terminalText = { id, en ->
+            val localized = com.example.ui.i18n.AppLanguage.context(app)
+            if (localized.resources.configuration.locales[0].language == "en") en else id
+        }) { startOwnerService(app) }.also { instance = it }
     }
 
     @Synchronized fun close() {
@@ -30,9 +45,14 @@ object SshSessionHost {
         scope = null
     }
 
-    @Synchronized fun startOwnerService(context: Context) {
-        val intent = Intent(context.applicationContext, SshConnectionService::class.java)
-        if (android.os.Build.VERSION.SDK_INT >= 26) ContextCompat.startForegroundService(context.applicationContext, intent)
-        else context.applicationContext.startService(intent)
+    // Restore a missing service or repost its status after returning from Android settings.
+    // Never create a manager, open a socket or restart a stopped session on resume.
+    @Synchronized internal fun refreshOwner(context: Context) {
+        if (instance?.sessions?.value?.any { it.isRunning } == true) startOwnerService(context.applicationContext)
+    }
+
+    private fun startOwnerService(app: Context) {
+        runCatching { ContextCompat.startForegroundService(app, Intent(app, SshConnectionService::class.java)) }
+            .onFailure { android.util.Log.w("SshSessionHost", "Cannot start SSH foreground service", it) }
     }
 }

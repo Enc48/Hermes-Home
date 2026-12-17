@@ -1,5 +1,7 @@
 package com.example.ui.hermes
 
+import com.example.ui.components.MiniArt
+import com.example.R
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -10,8 +12,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -113,7 +113,7 @@ fun HermesMessageBody(raw: String, fontSize: Int = 15, textColor: Color = Materi
     val blocks = remember(raw) { parseMessageBlocks(raw) }
     val context = LocalContext.current
     val dark = IsDarkAppearance
-    Column(if (typing) Modifier.fillMaxWidth().testTag("typing_reply") else if (fillWidth) Modifier.fillMaxWidth() else Modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column((if (fillWidth) Modifier.fillMaxWidth() else Modifier).then(if (typing) Modifier.testTag("typing_reply") else Modifier), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         blocks.forEach { block -> when (block) {
             is MessageBlock.Prose -> Text(remember(block.text) { formatInline(block.text) }, color = textColor,
                 fontFamily = FontFamily.SansSerif,
@@ -140,7 +140,7 @@ fun HermesMessageBody(raw: String, fontSize: Int = 15, textColor: Color = Materi
                         if (!typing) IconButton(onClick = {
                             (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Kode", block.text))
                         }, modifier = Modifier.size(44.dp).testTag("copy_code_button")) {
-                            Icon(Icons.Default.ContentCopy, tr("Salin kode", "Copy code"), tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(19.dp))
+                            MiniArt(R.drawable.pal_copy, tr("Salin kode", "Copy code"), 23)
                         }
                     }
                     Text(remember(block.text, block.language, dark) { highlightCode(block.text, block.language, dark) }, color = MaterialTheme.colorScheme.onSurface,

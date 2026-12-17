@@ -30,7 +30,7 @@ import com.example.data.preferences.AppPreferences
 import com.example.ui.i18n.tr
 
 @Composable
-internal fun ChatWelcome(configured: Boolean, focused: Boolean, onSetup: () -> Unit, onSuggestion: (String) -> Unit) {
+internal fun ChatWelcome(configured: Boolean, focused: Boolean, onSetup: () -> Unit, onAgent: (() -> Unit)?, onSuggestion: (String) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp).testTag("chat_welcome"),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -39,11 +39,19 @@ internal fun ChatWelcome(configured: Boolean, focused: Boolean, onSetup: () -> U
         Text(if (focused) "Server & Web" else tr("Mau bahas apa?", "Where should we start?"), fontWeight = FontWeight.Bold,
             fontSize = 25.sp, lineHeight = 34.sp, letterSpacing = (-.6).sp)
         Spacer(Modifier.height(20.dp))
+        if (onAgent != null) {
+            val action = Modifier.widthIn(max = 350.dp).fillMaxWidth().heightIn(min = 50.dp).testTag("chat_connect_hermes")
+            val label = tr("Sambungkan Hermes Agent", "Connect Hermes Agent")
+            if (configured) OutlinedButton(onAgent, action) { Text(label) }
+            else Button(onAgent, action) {
+                Icon(Icons.Default.Dns, null, Modifier.size(20.dp), tint = com.example.ui.components.Mint)
+                Spacer(Modifier.width(8.dp))
+                Text(label)
+            }
+            Spacer(Modifier.height(8.dp))
+        }
         if (!configured) {
-            Text(tr("Hubungkan provider AI untuk mulai chat.", "Connect an AI provider to start chatting."),
-                style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-            Spacer(Modifier.height(12.dp))
-            Button(onSetup, Modifier.testTag("chat_setup")) { Text(tr("Atur provider", "Set up provider")) }
+            TextButton(onSetup, Modifier.testTag("chat_setup")) { Text(tr("Atur provider AI langsung", "Set up a direct AI provider")) }
         } else {
             val prompts = if (!focused) listOf(
                 Triple(Icons.Default.Lightbulb, tr("Cari ide", "Brainstorm"), tr("Bantu cari ide untuk ", "Help me brainstorm ideas for ")),
@@ -75,28 +83,42 @@ internal fun ChatWelcome(configured: Boolean, focused: Boolean, onSetup: () -> U
 @Composable
 internal fun ChatComposer(text: String, onChange: (String) -> Unit, preferences: AppPreferences,
     busy: Boolean, menuOpen: Boolean, onCommands: () -> Unit, onSend: () -> Unit,
-    upload: ChatUpload?, provider: String, onRemove: () -> Unit, onModel: () -> Unit,
-    onEffort: (String) -> Unit, onPick: (Boolean) -> Unit, loading: Boolean, reply: ChatMessage?, cancelReply: () -> Unit, jump: (String) -> Unit) {
+    uploads: List<ChatUpload>, provider: String, onRemove: (ChatUpload) -> Unit, onModel: () -> Unit,
+    modelName: String, effort: String?, onPick: (Boolean) -> Unit, loading: Boolean, reply: ChatMessage?, cancelReply: () -> Unit, jump: (String) -> Unit, agentMode: Boolean = false,
+    onServerFile: (() -> Unit)? = null, uploading: Boolean = false, controlAllowed: Boolean = false,
+    onStop: (() -> Unit)? = null, remoteStop: Boolean = false, onQueue: (() -> Unit)? = null,
+    queueAvailable: Boolean = false, allowPdf: Boolean = false) {
+    val upload = uploads.firstOrNull()
     val colors = MaterialTheme.colorScheme
-    val enabled = !busy && (text.isNotBlank() || upload != null)
+    val enabled = controlAllowed || (!busy && (text.isNotBlank() || upload != null)) || onQueue != null
+    val send = onQueue ?: onSend
     val hint = tr("Pesan untuk Hermes", "Message Hermes")
     val shape = RoundedCornerShape(26.dp)
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp)
         .background(colors.surface, shape).border(1.dp, colors.outlineVariant, shape).padding(4.dp)) {
         if (reply != null) QuotedMessage(reply, { jump(reply.id) }, cancelReply)
-        if (upload != null) UploadCard(upload, provider, onRemove)
+        if (uploads.size == 1 && upload !is ChatUpload.Photo) UploadCard(uploads.first(), provider) { onRemove(uploads.first()) }
+        else if (uploads.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp, vertical = 6.dp).testTag("attachment_strip"),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            uploads.forEach { item -> key(item) {
+                Box(Modifier.width(if (item is ChatUpload.Photo) 80.dp else 264.dp)) {
+                    UploadCard(item, provider) { onRemove(item) }
+                }
+            } }
+        }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            BasicTextField(value = text, onValueChange = onChange,
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            BasicTextField(value = text, onValueChange = onChange, readOnly = uploading,
                 modifier = Modifier.weight(1f).testTag("hermes_chat_input").semantics { contentDescription = hint }
                     .onPreviewKeyEvent { event ->
                         if (preferences.chatEnterSends && event.key == Key.Enter && event.type == KeyEventType.KeyDown && !event.isShiftPressed) {
-                            if (enabled) onSend()
+                            if (enabled) send()
                             true
                         } else false
                     },
                 keyboardOptions = KeyboardOptions(imeAction = if (preferences.chatEnterSends) ImeAction.Send else ImeAction.Default),
-                keyboardActions = KeyboardActions(onSend = { if (enabled) onSend() }),
+                keyboardActions = KeyboardActions(onSend = { if (enabled) send() }),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface,
                     fontSize = preferences.chatFontSize.sp, lineHeight = (preferences.chatFontSize + 6).sp),
                 cursorBrush = SolidColor(colors.primary), maxLines = 4,
@@ -106,6 +128,8 @@ internal fun ChatComposer(text: String, onChange: (String) -> Unit, preferences:
                             upload is ChatUpload.Photo -> tr("Tanya tentang foto…", "Ask about this photo…")
                             upload != null -> tr("Tanya tentang file…", "Ask about this file…")
                             reply != null -> tr("Tulis balasan…", "Write a reply…")
+                            onStop != null -> tr("Tulis pesan berikutnya…", "Write a follow-up…")
+                            agentMode -> tr("Tulis pesan untuk $provider…", "Message $provider…")
                             preferences.chatFocused -> tr("Tanya server atau web…", "Ask about servers or web…")
                             else -> tr("Tanya Hermes…", "Ask Hermes…")
                         },
@@ -115,42 +139,51 @@ internal fun ChatComposer(text: String, onChange: (String) -> Unit, preferences:
                 })
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            AddToChat(upload == null && !busy, menuOpen, onCommands, onPick)
-            BoxWithConstraints(Modifier.weight(1f)) {
-                val compact = maxWidth < 166.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale
-                var expanded by remember { mutableStateOf(false) }
-                val levels = listOf("" to "Default", "low" to "Low", "medium" to "Medium", "high" to "High")
-                val current = levels.firstOrNull { it.first == preferences.chatEffort }?.second ?: "Default"
-                FilledTonalButton({ expanded = true }, enabled = !busy,
-                    modifier = Modifier.springPress().testTag("composer_effort"),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.primaryContainer, contentColor = colors.onPrimaryContainer)) {
-                    if (!compact) {
-                        Icon(Icons.Default.Speed, null, Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    Text(if (compact) current else "Effort: $current", Modifier.weight(1f, fill = false), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Icon(Icons.Default.ExpandMore, if (compact) "Effort" else null, Modifier.size(18.dp))
-                }
-                AppMenu(expanded, { expanded = false }) {
-                    levels.forEach { (id, label) ->
-                        DropdownMenuItem(text = { Text(label) }, modifier = Modifier.testTag("composer_effort_$label"),
-                            leadingIcon = { Icon(Icons.Default.Speed, null, tint = Lilac) },
-                            trailingIcon = { if (id == preferences.chatEffort) Icon(Icons.Default.CheckCircle, null, tint = colors.primary) },
-                            onClick = { expanded = false; onEffort(id) })
-                    }
-                }
+            AddToChat(!busy || (queueAvailable && !loading), menuOpen, onCommands, onPick,
+                uploads.size < MAX_UPLOADS, uploads.isEmpty() && !busy, onServerFile.takeUnless { busy }, allowPdf)
+            val modelAction = tr("Pilih model", "Choose model")
+            Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
+                .clickable(enabled = !busy, onClickLabel = modelAction, onClick = onModel)
+                .testTag(if (agentMode) "agent_model_button" else "chat_model_button")
+                .padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ModelMark(modelName)
+                Text(modelName.removePrefix("models/").ifBlank { modelAction }, Modifier.weight(1f),
+                    maxLines = 1, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, overflow = TextOverflow.Ellipsis,
+                    color = if (busy) colors.onSurfaceVariant else colors.onSurface)
+                if (effort != null) Text(effortLabel(effort), color = colors.onSurfaceVariant, fontSize = 12.sp,
+                    maxLines = 1, modifier = Modifier.widthIn(max = 66.dp), overflow = TextOverflow.Ellipsis)
+                Icon(Icons.Default.ExpandMore, null, Modifier.size(18.dp), tint = colors.primary)
             }
-            if (text.isEmpty() && upload == null) IconButton(onModel, Modifier.testTag("chat_model_button"), enabled = !busy) {
-                Icon(Icons.Default.Tune, tr("Pilih model", "Choose model"), Modifier.size(21.dp), tint = colors.onSurfaceVariant)
-            }
-            IconButton(onSend, Modifier.springPress().testTag("hermes_send_button"), enabled = enabled) {
+            if (onStop == null || enabled) IconButton(send,
+                Modifier.springPress().testTag(if (onQueue != null) "queue_send" else "hermes_send_button"), enabled = enabled) {
                 Box(Modifier.size(40.dp).background(if (enabled) colors.primary else colors.surfaceContainerHighest, CircleShape),
                     contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.ArrowUpward, tr("Kirim", "Send"), Modifier.size(23.dp),
+                    Icon(Icons.Default.ArrowUpward, if (onQueue != null) tr("Masuk antrean", "Queue message") else tr("Kirim", "Send"), Modifier.size(23.dp),
                         tint = if (enabled) colors.onPrimary else colors.onSurfaceVariant)
+                }
+            }
+            if (onStop != null) {
+                val label = if (remoteStop) tr("Hentikan tugas", "Stop task") else tr("Berhenti menunggu", "Stop waiting")
+                IconButton(onStop, Modifier.springPress().testTag("cancel_generation").semantics { contentDescription = label }) {
+                    Box(Modifier.size(40.dp).background(colors.error.copy(alpha = .14f), CircleShape), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(15.dp).background(colors.error, RoundedCornerShape(4.dp)))
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+internal fun ModelMark(model: String) {
+    val id = model.substringAfterLast('/').lowercase()
+    val (symbol, tint) = when {
+        id.startsWith("gpt-") || id.startsWith("o3") || id.startsWith("o4") -> Icons.Default.Hub to Mint
+        id.startsWith("claude") -> Icons.Default.Flare to Coral
+        id.startsWith("gemini") -> Icons.Default.AutoAwesome to Lilac
+        id.startsWith("deepseek") -> Icons.Default.Waves to MaterialTheme.colorScheme.primary
+        else -> Icons.Default.ViewInAr to Gold
+    }
+    Icon(symbol, null, Modifier.size(22.dp), tint = tint)
 }

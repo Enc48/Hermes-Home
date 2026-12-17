@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,7 +26,8 @@ import com.example.data.model.LlmProvider
 @Composable
 internal fun HermesChatHeader(sessionId: String, title: String, model: String, provider: LlmProvider, enabled: Boolean, focused: Boolean, canStartNew: Boolean, onMode: (Boolean) -> Unit,
     onModel: () -> Unit, onNew: () -> Unit, onHistory: () -> Unit, onClear: () -> Unit,
-    onSettings: () -> Unit, onProvider: () -> Unit) {
+    onSettings: () -> Unit, onProvider: () -> Unit, onAgents: (() -> Unit)? = null, agentName: String? = null, activity: String? = null,
+    onQuickAgent: (() -> Unit)? = onAgents, onClaw: (() -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     val providerName = when (provider) {
         LlmProvider.CUSTOM -> tr("Kustom", "Custom")
@@ -33,32 +35,55 @@ internal fun HermesChatHeader(sessionId: String, title: String, model: String, p
         LlmProvider.CLAUDE -> "Claude"
         else -> provider.label
     }
-    var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+    var menu by remember(sessionId) { mutableStateOf(false) }
+    var switching by remember(sessionId, enabled) { mutableStateOf(false) }
+    val chooseModel = tr("Pilih model", "Choose model")
+    val actions = IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface)
+    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        CompanionArt(Pal.Chat, Modifier.size(52.dp), sessionId to enabled)
-        Column(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onModel)
-            .testTag("hermes_model_picker").padding(horizontal = 6.dp), verticalArrangement = Arrangement.Center) {
-            Text(title.takeUnless { it.isBlank() || it == "Obrolan Baru" } ?: "Hermes",
-                fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val modelName = model.removePrefix("models/").ifBlank { tr("Pilih model", "Choose model") }
-                Text("$providerName · $modelName",
-                    Modifier.weight(1f, fill = false), color = colors.primary, fontSize = 12.sp,
-                    lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Icon(Icons.Default.ExpandMore, null, Modifier.size(16.dp), tint = colors.primary)
+        CompanionArt(Pal.Chat, Modifier.size(52.dp), Triple(sessionId, enabled, activity))
+        Box(Modifier.weight(1f)) {
+            val mode = agentName ?: "Provider"
+            Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                .clickable(enabled = enabled, role = Role.Button, onClickLabel = tr("Ganti koneksi", "Switch connection")) { switching = true }
+                .testTag("chat_destination").padding(horizontal = 6.dp), verticalArrangement = Arrangement.Center) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(mode, Modifier.weight(1f, fill = false), fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(Icons.Default.ExpandMore, null, Modifier.size(20.dp), tint = colors.primary)
+                }
+                Text(activity ?: title.takeUnless { it.isBlank() || it == "Obrolan Baru" }
+                    ?: if (agentName == null) model.removePrefix("models/").ifBlank { chooseModel } else "SSH",
+                    color = colors.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            AppMenu(switching, { switching = false }) {
+                @Composable fun option(label: String, tag: String, selected: Boolean, select: () -> Unit) {
+                    DropdownMenuItem(text = { Text(label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
+                        modifier = Modifier.testTag(tag).semantics { this.selected = selected },
+                        leadingIcon = { CompanionArt(when (tag) { "switch_provider" -> Pal.Cloud; "switch_claw" -> Pal.Terminal; else -> Pal.Hermes }, Modifier.size(32.dp), greet = false) },
+                        trailingIcon = { if (selected) Icon(Icons.Default.Check, null, tint = colors.primary) },
+                        onClick = { switching = false; if (!selected && enabled) select() })
+                }
+                if (onQuickAgent != null) option("Hermes Agent", "switch_agent", agentName == "Hermes Agent", onQuickAgent)
+                if (onClaw != null) option("OpenClaw", "switch_claw", agentName == "OpenClaw", onClaw)
+                option("Provider · $providerName", "switch_provider", agentName == null, onProvider)
+                if (onAgents != null) {
+                    HorizontalDivider()
+                    DropdownMenuItem(text = { Text(tr("Kelola agent SSH", "Manage SSH agents")) },
+                        leadingIcon = { Icon(Icons.Default.ManageAccounts, null, tint = Mint) },
+                        modifier = Modifier.testTag("chat_agents"), onClick = { switching = false; onAgents() })
+                }
             }
         }
-        IconButton(onHistory, Modifier.springPress().testTag("chat_history_button"), enabled = enabled) {
-            Icon(Icons.Default.History, tr("Riwayat obrolan", "Chat history"))
+        IconButton(onHistory, Modifier.testTag("chat_history_button"), enabled = enabled, colors = actions) {
+            Icon(Icons.Outlined.Forum, tr("Riwayat obrolan", "Chat history"), tint = Lilac)
         }
-        IconButton(onNew, Modifier.testTag("new_chat_button"), enabled = canStartNew) {
-            Icon(Icons.Default.EditNote, tr("Obrolan baru", "New chat"), tint = if (canStartNew) colors.primary else colors.onSurface.copy(alpha = .38f))
+        IconButton(onNew, Modifier.testTag("new_chat_button"), enabled = canStartNew, colors = actions) {
+            Icon(Icons.Default.AddCircle, tr("Obrolan baru", "New chat"), tint = Mint)
         }
         Box {
-            IconButton({ menu = true }, Modifier.testTag("chat_more"), enabled = enabled) {
-                Icon(Icons.Default.MoreVert, tr("Opsi obrolan", "Chat options"))
+            IconButton({ menu = true }, Modifier.testTag("chat_more"), enabled = enabled, colors = actions) {
+                Icon(Icons.Default.MoreHoriz, tr("Opsi obrolan", "Chat options"), tint = colors.primary)
             }
             com.example.ui.components.AppMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 Text(tr("Mode chat", "Chat mode"), Modifier.padding(start = 14.dp, top = 6.dp),
@@ -72,9 +97,10 @@ internal fun HermesChatHeader(sessionId: String, title: String, model: String, p
                 }
                 HorizontalDivider()
                 DropdownMenuItem(text = { Text(tr("Setelan chat", "Chat settings")) },
-                    leadingIcon = { Icon(Icons.Default.Tune, null) }, onClick = { menu = false; onSettings() })
-                DropdownMenuItem(text = { Text("Provider & model") },
-                    leadingIcon = { Icon(Icons.Default.Dns, null) }, onClick = { menu = false; onProvider() })
+                    leadingIcon = { Icon(Icons.Default.Tune, null, tint = Lilac) }, onClick = { menu = false; onSettings() })
+                if (agentName != "OpenClaw") DropdownMenuItem(text = { Text(chooseModel) },
+                    modifier = Modifier.testTag("hermes_model_picker"), leadingIcon = { Icon(Icons.Default.ViewInAr, null, tint = Gold) },
+                    onClick = { menu = false; onModel() })
                 HorizontalDivider()
                 DropdownMenuItem(text = { Text(tr("Bersihkan obrolan", "Clear chat"), color = colors.error) },
                     leadingIcon = { Icon(Icons.Default.DeleteSweep, null, tint = colors.error) },

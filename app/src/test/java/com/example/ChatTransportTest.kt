@@ -27,6 +27,122 @@ import java.util.concurrent.atomic.AtomicReference
 class ChatTransportTest {
     private fun config(server: MockWebServer) = ServerConfig(hermesBaseUrl = server.url("/v1").toString(), hermesModel = "chat")
 
+    @Test fun retriesOnlyBeforeBodyDeliveryAndNeverOnLostResponses() = runBlocking {
+        MockWebServer().use { server ->
+            val attempts = java.util.concurrent.atomic.AtomicInteger()
+            val client = HermesApiClient(OkHttpClient.Builder().addInterceptor { chain ->
+                if (attempts.incrementAndGet() <= 2) throw java.net.UnknownHostException()
+                val response = chain.proceed(chain.request())
+                if (attempts.get() == 4) {
+                    response.close()
+                    throw java.net.ConnectException("late failure")
+                }
+                response
+            }.build())
+            repeat(2) { server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"content":"OK"}}]}""")) }
+            val retries = mutableListOf<Int>()
+            val wait: suspend (Int, Int, Long) -> Boolean = { i, max, _ -> assertEquals(9, max); retries.add(i); true }
+            val target = config(server).copy(hermesModel = "cx/gpt-6-example")
+            assertEquals("OK", client.sendMessage("one", emptyList(), target, reasoningEffort = "high", waitToRetry = wait).getOrThrow())
+            assertEquals("high", org.json.JSONObject(server.takeRequest().body.readUtf8()).getString("reasoning_effort"))
+            assertTrue(client.sendMessage("two", emptyList(), target, waitToRetry = wait).isFailure)
+            assertEquals(listOf(1, 2), retries)
+            assertEquals(2, server.requestCount)
+            assertEquals(4, attempts.get())
+        }
+    }
+
+    @Test fun offlineRetryPausesUntilNetworkReturnsAndCanBeCancelled() = runBlocking {
+        val retry = com.example.data.hermes.ChatReconnect()
+        retry.network.lost()
+        val wait = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { retry.waitForRoute(1, 9, 1L) }
+        assertFalse(wait.isCompleted)
+        assertEquals(1, retry.notice.value?.attempt)
+        retry.network.available()
+        assertTrue(withTimeout(2000) { wait.await() })
+        retry.connected()
+        assertNull(retry.notice.value)
+        retry.network.lost()
+        val next = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { retry.waitForRoute(2, 9, 1L) }
+        next.cancelAndJoin()
+        assertTrue(next.isCancelled)
+    }
+
+    @Test fun lateLossCannotHideTheReplacementNetwork() = runBlocking {
+        val route = com.example.data.ssh.SshNetwork()
+        route.available(1L)
+        val waiting = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { route.awaitRetry(30_000) }
+        route.available(2L)
+        route.lost(1L)
+        assertEquals(true, route.state.value?.online)
+        withTimeout(2000) { waiting.await() }
+        route.lost(2L)
+        assertEquals(false, route.state.value?.online)
+        val offline = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { route.awaitRetry(1) }
+        assertFalse(offline.isCompleted)
+        route.reset()
+        withTimeout(2000) { offline.await() }
+        assertNull(route.state.value)
+    }
+
+    @Test fun recoversBeforeWriteButNeverRetriesTlsOrAnAmbiguousDelivery() = runBlocking {
+        MockWebServer().use { server ->
+            var calls = 0
+            val api = HermesApiClient(OkHttpClient.Builder().addInterceptor { chain ->
+                when (++calls) {
+                    1 -> throw SocketTimeoutException()
+                    2 -> throw java.io.EOFException()
+                    3 -> throw java.net.SocketException("Connection reset")
+                    5 -> throw javax.net.ssl.SSLHandshakeException("TLS")
+                    6 -> throw java.io.IOException("blocked by policy")
+                    7 -> { chain.proceed(chain.request()).close(); throw java.net.SocketException("reset after write") }
+                    else -> chain.proceed(chain.request())
+                }
+            }.build())
+            repeat(2) { server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"content":"OK"}}]}""")) }
+            val waits = mutableListOf<Int>()
+            suspend fun send() = api.sendMessage("Hello", emptyList(), config(server), waitToRetry = { i, _, _ -> waits.add(i); true })
+            assertEquals("OK", send().getOrThrow())
+            assertTrue(send().isFailure)
+            assertTrue(send().isFailure)
+            assertTrue(send().exceptionOrNull()!!.message!!.contains("mungkin sudah"))
+            assertEquals(listOf(1, 2, 3), waits)
+            assertEquals(7, calls)
+            assertEquals(2, server.requestCount)
+            repeat(2) { assertEquals(0, server.takeRequest().sequenceNumber) }
+        }
+    }
+
+    @Test fun transientFailuresStayBoundedAndStopCancelsBackoff() = runBlocking {
+        MockWebServer().use { server ->
+            val attempts = java.util.concurrent.atomic.AtomicInteger()
+            val api = HermesApiClient(OkHttpClient.Builder().addInterceptor { attempts.incrementAndGet(); throw java.net.SocketException() }.build())
+            val target = config(server)
+            assertTrue(api.sendMessage("test", emptyList(), target, waitToRetry = { _, _, _ -> true }).isFailure)
+            assertEquals(10, attempts.get())
+            val waiting = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val task = async { api.sendMessage("test", emptyList(), target, waitToRetry = { _, _, _ -> waiting.complete(Unit); kotlinx.coroutines.awaitCancellation() }) }
+            withTimeout(3000) { waiting.await() }
+            task.cancelAndJoin()
+            assertEquals(11, attempts.get())
+            assertEquals(0, server.requestCount)
+        }
+    }
+
+    @Test fun destinationIsRecheckedAfterBackoffBeforeAnyBodyIsWritten() = runBlocking {
+        MockWebServer().use { server ->
+            val attempts = mutableListOf<Int>()
+            var current = true
+            val api = HermesApiClient(OkHttpClient.Builder().addInterceptor { throw java.net.SocketException() }.build())
+            val result = api.sendMessage("test", emptyList(), config(server), beforeAttempt = { attempt ->
+                attempts.add(attempt); check(current)
+            }, waitToRetry = { _, _, _ -> current = false; true })
+            assertTrue(result.exceptionOrNull() is IllegalStateException)
+            assertEquals(listOf(0, 1), attempts)
+            assertEquals(0, server.requestCount)
+        }
+    }
+
     @Test fun customRouterCanListAndChatWithoutAnOpenAiKey() = runBlocking {
         MockWebServer().use { server ->
             val api = HermesApiClient()

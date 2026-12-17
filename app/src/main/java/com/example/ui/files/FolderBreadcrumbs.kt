@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -31,11 +30,11 @@ fun FolderBreadcrumbs(path: String, onNavigate: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { onNavigate("/") }, modifier = Modifier.testTag("files_root"), contentPadding = PaddingValues(8.dp)) {
-                Icon(Icons.Default.Folder, tr("Folder akar", "Root folder"), Modifier.size(19.dp))
+                MiniArt(R.drawable.pal_folder_mini, tr("Folder akar", "Root folder"), 23)
                 Text(" /", fontWeight = FontWeight.Bold)
             }
             parts.forEachIndexed { index, part ->
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp), tint = com.example.ui.components.Lilac)
                 TextButton(onClick = { onNavigate("/" + parts.take(index + 1).joinToString("/")) },
                     modifier = Modifier.widthIn(max = 185.dp).testTag("files_crumb_$index"), contentPadding = PaddingValues(8.dp)) {
                     Text(part, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -44,8 +43,9 @@ fun FolderBreadcrumbs(path: String, onNavigate: (String) -> Unit) {
                 }
             }
         }
-        IconButton(onClick = { draft = path; edit = true }, modifier = Modifier.testTag("files_edit_path")) {
-            Icon(Icons.Default.Edit, stringResource(R.string.go_to_folder), Modifier.size(19.dp), tint = colors.onSurfaceVariant)
+        IconButton(onClick = { draft = path; edit = true }, modifier = Modifier.springPress().testTag("files_edit_path")) {
+            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.pal_pencil),
+                stringResource(R.string.go_to_folder), Modifier.size(30.dp))
         }
     }
     if (edit) FormDialog(onDismissRequest = { edit = false },

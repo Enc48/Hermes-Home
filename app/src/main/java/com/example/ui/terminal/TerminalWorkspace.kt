@@ -50,13 +50,13 @@ internal val ShellTheme = darkColorScheme(
 
 @Composable
 private fun HostRow(icon: ImageVector, name: String, detail: String, tag: String, primary: Boolean = false,
-                    mascot: Pal? = null, onFiles: (() -> Unit)? = null, onClick: () -> Unit) {
+                    mascot: Pal? = null, onFiles: (() -> Unit)? = null, onTmux: (() -> Unit)? = null, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val resume = tag == "resume_terminal"
-    Row(Modifier.fillMaxWidth().springPress().clip(RoundedCornerShape(18.dp)).background(if (primary) colors.primaryContainer else colors.surface)
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if (primary) colors.primaryContainer else colors.surface)
         .clickable(onClick = onClick).testTag(tag).padding(start = 12.dp, end = 6.dp).heightIn(min = if (resume) 96.dp else 64.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (mascot != null) CompanionArt(mascot, Modifier.size(48.dp))
+        if (mascot != null) CompanionArt(mascot, Modifier.size(48.dp), greet = primary || tag == "connect_ssh_button")
         else if (icon == Icons.Default.Terminal) CompanionArt(Pal.Terminal, Modifier.size(if (resume) 72.dp else 52.dp))
         else Box(Modifier.size(40.dp).background(colors.primaryContainer, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = colors.primary, modifier = Modifier.size(22.dp))
@@ -66,14 +66,17 @@ private fun HostRow(icon: ImageVector, name: String, detail: String, tag: String
             if (detail.isNotBlank()) Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (resume) Icon(Icons.Default.ChevronRight, null, tint = colors.onPrimaryContainer)
-        if (onFiles != null) Box {
+        if (onFiles != null || onTmux != null) Box {
             var open by remember { mutableStateOf(false) }
-            IconButton({ open = true }, Modifier.testTag("host_options")) { Icon(Icons.Default.MoreHoriz, tr("Opsi koneksi", "Connection options"), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-            com.example.ui.components.AppMenu(open, { open = false }) {
+            IconButton({ open = true }, Modifier.testTag("host_options")) { Icon(Icons.Default.MoreHoriz, tr("Opsi koneksi", "Connection options"), tint = MaterialTheme.colorScheme.primary) }
+            if (open) com.example.ui.components.AppMenu(true, { open = false }) {
                 DropdownMenuItem(text = { Text(tr("Hubungkan SSH", "Connect SSH")) }, leadingIcon = { CompanionArt(Pal.Terminal, Modifier.size(42.dp)) },
                     trailingIcon = { Icon(Icons.Default.ChevronRight, null) }, onClick = { open = false; onClick() })
                 HorizontalDivider(Modifier.padding(horizontal = 12.dp))
-                DropdownMenuItem(modifier = Modifier.testTag("host_open_sftp"), text = { Text(tr("Buka SFTP", "Open SFTP")) }, leadingIcon = { CompanionArt(Pal.MiniFolder, Modifier.size(42.dp)) },
+                if (onTmux != null) DropdownMenuItem(modifier = Modifier.testTag("host_manage_tmux"),
+                    text = { Text(tr("Kelola tmux", "Manage tmux")) }, leadingIcon = { Icon(Icons.Default.Terminal, null, tint = Mint) },
+                    onClick = { open = false; onTmux() })
+                if (onFiles != null) DropdownMenuItem(modifier = Modifier.testTag("host_open_sftp"), text = { Text(tr("Buka SFTP", "Open SFTP")) }, leadingIcon = { CompanionArt(Pal.MiniFolder, Modifier.size(42.dp)) },
                     trailingIcon = { Icon(Icons.Default.ChevronRight, null) }, onClick = { open = false; onFiles() })
             }
         }
@@ -84,7 +87,7 @@ private fun HostRow(icon: ImageVector, name: String, detail: String, tag: String
 internal fun HostLibrary(profiles: List<ConnectionProfile>, config: ServerConfig, creating: Boolean,
     resume: SshTerminalSession?, canAdd: Boolean, recentIds: List<String>, onResume: () -> Unit, onDismiss: () -> Unit,
     onConnect: (ConnectionProfile) -> Unit, onConfigure: () -> Unit, onLocal: () -> Unit,
-    onSettings: () -> Unit, onFiles: (() -> Unit)?) {
+    onSettings: () -> Unit, onFiles: (() -> Unit)?, onTmux: ((ConnectionProfile) -> Unit)? = null) {
     var query by remember { mutableStateOf("") }
     var alphabetical by remember { mutableStateOf(false) }
     val hosts = remember(profiles, config) {
@@ -106,20 +109,20 @@ internal fun HostLibrary(profiles: List<ConnectionProfile>, config: ServerConfig
             Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(if (creating) onDismiss else onSettings) {
                     if (creating) Icon(Icons.Default.Close, tr("Batal", "Cancel"), tint = MaterialTheme.colorScheme.onSurface)
-                    else Icon(Icons.Default.Tune, tr("Pengaturan terminal", "Terminal settings"), tint = MaterialTheme.colorScheme.onSurface)
+                    else Icon(Icons.Default.Tune, tr("Pengaturan terminal", "Terminal settings"), tint = Lilac)
                 }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Text(if (creating) tr("Koneksi baru", "New connection") else "Terminal", color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 }
                 if (hosts.size > 1 && canAdd) IconButton({ alphabetical = !alphabetical }, modifier = Modifier.semantics { selected = alphabetical }) {
-                    Icon(Icons.Default.SortByAlpha, tr("Urutkan A–Z", "Sort A–Z"), tint = if (alphabetical) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                    Icon(Icons.Default.SortByAlpha, tr("Urutkan A–Z", "Sort A–Z"), tint = if (alphabetical) MaterialTheme.colorScheme.primary else Mint)
                 } else Spacer(Modifier.size(48.dp))
             }
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 if (hosts.isNotEmpty() && canAdd) item {
                     TextField(query, { query = it }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp).testTag("host_search"),
-                        shape = RoundedCornerShape(28.dp), leadingIcon = { Icon(Icons.Default.Search, null) },
+                        shape = RoundedCornerShape(28.dp), leadingIcon = { Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.primary) },
                         placeholder = { Text(tr("Cari host atau user@alamat", "Search hosts or user@address"), fontSize = 14.sp) },
                         trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Default.Close, tr("Kosongkan", "Clear")) } },
                         colors = TextFieldDefaults.colors(focusedContainerColor = MaterialTheme.colorScheme.surface, unfocusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -143,15 +146,24 @@ internal fun HostLibrary(profiles: List<ConnectionProfile>, config: ServerConfig
                     HostRow(Icons.Default.Add, tr("Koneksi baru", "New connection"), "", "browse_new_session", onClick = onConfigure)
                 }
                 if (hosts.isNotEmpty() && filtered.isEmpty()) item { Text(tr("Host tidak ditemukan.", "No matching host."), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                if (canAdd) for (group in listOf(recent, others)) {
+                if (onTmux != null && hosts.isNotEmpty()) item {
+                    Text(tr("Pilih host, lalu tentukan SSH biasa atau tmux.",
+                        "Choose a host, then pick plain SSH or tmux."),
+                        Modifier.padding(horizontal = 6.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (canAdd || onTmux != null) for (group in listOf(recent, others)) {
                     if (group.isEmpty()) continue
                     item { Text(if (group === recent) tr("Terakhir terhubung", "Recent connections") else tr("Host tersimpan", "Saved hosts"),
                         Modifier.padding(top = 7.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface) }
-                    items(group, key = { it.id }) { profile ->
+                    // Rebind the row and its menu when a Settings change reorders saved hosts.
+                    // Only opaque profile IDs belong in lazy-list keys.
+                    val activeId = hosts.first().id
+                    items(group, key = { "${activeId.length}:$activeId:${it.id}" }) { profile ->
                         val target = profile.config
                         HostRow(Icons.Default.Dns, profile.name, "${target.sshUser}@${target.sshHost}:${target.sshPort}",
                             if (!creating && profile == hosts.first()) "connect_ssh_button" else "host_${profile.id}",
-                            mascot = profile.mascot.art, onFiles = if (target == config) onFiles else null) { onConnect(profile) }
+                            mascot = profile.mascot.art, onFiles = if (target == config) onFiles else null,
+                            onTmux = onTmux?.let { manage -> { manage(profile) } }) { onConnect(profile) }
                     }
                 }
             }
@@ -207,7 +219,7 @@ internal fun SessionRail(sessions: List<SshTerminalSession>, current: SshTermina
                         Text(title, Modifier.weight(1f).padding(horizontal = 6.dp), fontWeight = FontWeight.SemiBold, color = if (active) ShellAccent else ShellInk,
                             fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (active) IconButton(onClose, Modifier.size(36.dp).testTag("rail_close")) {
-                            Icon(Icons.Default.Close, tr("Tutup sesi aktif", "Close active session"), tint = ShellAccent, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Close, tr("Tutup sesi aktif", "Close active session"), tint = ShellTheme.error, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -224,7 +236,12 @@ internal fun SessionRail(sessions: List<SshTerminalSession>, current: SshTermina
 private fun RailButton(icon: ImageVector, label: String, tag: String, onClick: () -> Unit) {
     IconButton(onClick, Modifier.testTag(tag)) {
         Box(Modifier.size(36.dp).background(ShellKey, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-            Icon(icon, label, tint = ShellAccent, modifier = Modifier.size(21.dp))
+            val ink = when (tag) {
+                "new_terminal_session" -> Mint
+                "terminal_keyboard", "terminal_keypad" -> Lilac
+                else -> ShellAccent
+            }
+            Icon(icon, label, tint = ink, modifier = Modifier.size(21.dp))
         }
     }
 }

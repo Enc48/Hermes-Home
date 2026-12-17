@@ -38,15 +38,16 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(NavigationTestRunner::class)
 @Config(sdk = [28], qualifiers = "w393dp-h851dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
+@OptIn(ExperimentalTestApi::class)
 class ChatUploadTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createComposeRule(kotlinx.coroutines.test.StandardTestDispatcher())
     private val client = HermesApiClient()
     private val markdown = "# Catatan 📝\n\n```kotlin\nval city = \"東京\"\n```\n"
     private val ok = """{"choices":[{"message":{"content":"Siap"}}]}"""
     private fun endpoint(server: MockWebServer) = ServerConfig(hermesModel = "demo", hermesBaseUrl = server.url("/v1").toString())
-    private fun imageBytes(): ByteArray {
+    private fun imageBytes(color: Int = 0xff325ade.toInt()): ByteArray {
         val bitmap = Bitmap.createBitmap(1920, 960, Bitmap.Config.ARGB_8888)
-        bitmap.eraseColor(0xff325ade.toInt())
+        bitmap.eraseColor(color)
         val bytes = ByteArrayOutputStream()
         check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes))
         bitmap.recycle()
@@ -73,7 +74,16 @@ class ChatUploadTest {
         val result = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         assertEquals(1600, result.width)
         assertEquals(800, result.height)
-        assertEquals(result.width, photo.preview.width)
+        assertEquals(320, photo.preview.width)
+        assertEquals(160, photo.preview.height)
+        val queued = com.example.data.hermes.FollowUp(ChatMessage(role = "user", content = "review", hasPhoto = true),
+            listOf(photo.jpeg), "review", listOf("demo.md" to markdown), listOf(photo.name))
+        val restored = requireNotNull(queued.restoreUploads())
+        assertEquals(markdown, (restored.first() as ChatUpload.Document).text)
+        val edited = restored.last() as ChatUpload.Photo
+        assertEquals(photo.name, edited.name)
+        assertEquals(photo.jpeg, edited.jpeg)
+        assertTrue(edited.preview.width in 1..320)
         assertThrows(IllegalArgumentException::class.java) { readChatPhoto("bad.jpg", "abc".byteInputStream(), cache) }
         assertTrue(cache.list()!!.isEmpty())
     }
@@ -119,12 +129,24 @@ class ChatUploadTest {
         var cancelled = false
         var photo = false
         var bytes = ByteArray(0)
+        var gallery = emptyList<ByteArray>()
+        var single = false
+        var duplicate = false
         override val activityResultRegistry = object : ActivityResultRegistry() {
             override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
-                assertTrue(if (photo) contract is ActivityResultContracts.PickVisualMedia else contract is ActivityResultContracts.OpenDocument)
-                val uri = Uri.parse("content://fixture/item")
-                shadowOf(RuntimeEnvironment.getApplication().contentResolver).registerInputStream(uri, bytes.inputStream())
-                dispatchResult(requestCode, if (cancelled) null else uri)
+                val multi = contract is ActivityResultContracts.PickMultipleVisualMedia || contract is ActivityResultContracts.OpenMultipleDocuments
+                assertTrue(when {
+                    !photo -> contract is ActivityResultContracts.OpenMultipleDocuments
+                    single -> contract is ActivityResultContracts.PickVisualMedia
+                    else -> multi
+                })
+                val uris = gallery.ifEmpty { listOf(bytes) }.mapIndexed { i, data ->
+                    val uri = Uri.parse("content://fixture/item$i")
+                    shadowOf(RuntimeEnvironment.getApplication().contentResolver).registerInputStream(uri, data.inputStream())
+                    uri
+                }
+                if (multi) dispatchResult(requestCode, if (cancelled) emptyList() else if (duplicate) uris + uris.first() else uris)
+                else dispatchResult(requestCode, if (cancelled) null else uris.single())
             }
         }
     }
@@ -141,6 +163,48 @@ class ChatUploadTest {
     private fun waitForUpload() {
         compose.waitUntil(10000) { compose.onAllNodesWithTag("chat_attachment").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("preview_attachment").assertIsDisplayed()
+    }
+
+    @Test fun galleryBatchDeduplicatesUsesLastSlotAndRemovesOnlyTheChosenPhoto() {
+        MockWebServer().use { server ->
+            val picker = Picker().apply {
+                photo = true
+                gallery = listOf(imageBytes(), imageBytes(0xffed9474.toInt()), imageBytes(0xff40a98b.toInt()))
+                duplicate = true
+            }
+            val messages = mutableStateListOf<ChatMessage>()
+            val target = endpoint(server)
+            server.enqueue(MockResponse().setBody(ok))
+            compose.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
+                MyApplicationTheme(darkTheme = true) { HermesChatScreen(client, target, messages = messages) }
+            } }
+            fun count(n: Int) = compose.waitUntil(15000) { compose.onAllNodesWithTag("chat_attachment").fetchSemanticsNodes().size == n }
+            compose.onNodeWithTag("hermes_chat_input").performTextInput("Cek foto ini")
+            pick(true)
+            count(3)
+            capture("multi-photo")
+            picker.single = true
+            picker.gallery = listOf(imageBytes(0xff877add.toInt()))
+            pick(true)
+            count(4)
+            compose.onAllNodesWithTag("remove_attachment")[1].performClick()
+            count(3)
+            assertEquals(0, server.requestCount)
+            compose.onNodeWithTag("hermes_send_button").performClick()
+            compose.waitUntil(10000) { messages.lastOrNull()?.content == "Siap" }
+            val raw = server.takeRequest().body.readUtf8()
+            val parts = JSONObject(raw).getJSONArray("messages").let { it.getJSONObject(it.length() - 1) }.getJSONArray("content")
+            assertEquals(4, parts.length())
+            assertEquals("Cek foto ini", parts.getJSONObject(3).getString("text"))
+            for (i in 0..2) {
+                val bytes = Base64.decode(parts.getJSONObject(i).getJSONObject("image_url").getString("url").substringAfter(','), Base64.DEFAULT)
+                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                assertEquals(1600, bitmap.width)
+                assertTrue(android.graphics.Color.red(bitmap.getPixel(1, 1)) < 180)
+                bitmap.recycle()
+            }
+            assertEquals(1, server.requestCount)
+        }
     }
 
     @Test fun pickedPhotoWaitsForSendAndRetryKeepsOnlyOneCaption() {
@@ -193,6 +257,63 @@ class ChatUploadTest {
         }
     }
 
+    @Test fun providerAcceptsPdfAndMarkdownTogetherOnlyAfterSend() {
+        MockWebServer().use { server ->
+            val bytes = "%PDF-1.4\nfixture\n%%EOF".toByteArray()
+            val picker = Picker().apply { gallery = listOf(bytes, markdown.toByteArray()) }
+            val target = endpoint(server)
+            val messages = mutableStateListOf<ChatMessage>()
+            server.enqueue(MockResponse().setBody(ok))
+            compose.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
+                MyApplicationTheme { HermesChatScreen(client, target, messages = messages) }
+            } }
+            pick(false)
+            compose.waitUntil(10000) { compose.onAllNodesWithTag("chat_attachment").fetchSemanticsNodes().size == 2 }
+            assertEquals(0, server.requestCount)
+            capture("provider-files")
+            compose.onNodeWithTag("hermes_send_button").performClick()
+            compose.waitUntil(10000) { messages.lastOrNull()?.content == "Siap" }
+            val body = server.takeRequest().body.readUtf8()
+            assertFalse(body.contains("content://"))
+            val parts = JSONObject(body).getJSONArray("messages").getJSONObject(1).getJSONArray("content")
+            val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+            assertEquals("data:application/pdf;base64,$encoded", parts.getJSONObject(0).getJSONObject("file").getString("file_data"))
+            assertTrue(parts.getJSONObject(1).getString("text").contains(markdown))
+            assertTrue(messages.first().hasPdf)
+            assertFalse(messages.first().content.contains(encoded))
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test fun pdfRejectsTruncatedOversizeOrUnsupportedInputsAndUsesNativeParts() = runBlocking {
+        val sample = "%PDF-1.4\nfixture\n%%EOF"
+        fun pdf(bytes: String, enabled: Boolean = true) = readChatFile("private.pdf", bytes.byteInputStream(), enabled) as ChatUpload.Pdf
+        assertThrows(IllegalArgumentException::class.java) { pdf("%PDF-1.4") }
+        assertThrows(IllegalArgumentException::class.java) { pdf(sample, false) }
+        assertThrows(IllegalArgumentException::class.java) { pdf(sample + " ".repeat(2 * 1024 * 1024)) }
+        val part = pdf(sample).file
+        MockWebServer().use { server ->
+            for (kind in listOf("openrouter", "claude", "openai")) {
+                val target = endpoint(server).copy(hermesProvider = kind, hermesApiKey = "fixture")
+                server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":{"message":"echoed-document"}}"""))
+                val failure = client.sendMessage("Hello", emptyList(), target, pdfs = listOf(part)).exceptionOrNull()
+                assertNotNull(failure)
+                assertFalse(failure!!.message.orEmpty().contains("echoed-document"))
+                val payload = server.takeRequest().body.readUtf8()
+                assertFalse(payload.contains("private.pdf"))
+                val root = JSONObject(payload)
+                val list = root.getJSONArray("messages")
+                val file = list.getJSONObject(list.length() - 1).getJSONArray("content").getJSONObject(0)
+                if (kind == "claude") {
+                    assertEquals("document", file.getString("type"))
+                    assertEquals("application/pdf", file.getJSONObject("source").getString("media_type"))
+                } else assertEquals("file", file.getString("type"))
+                if (kind == "openrouter") assertEquals("native", root.getJSONArray("plugins").getJSONObject(0).getJSONObject("pdf").getString("engine"))
+            }
+            assertEquals(3, server.requestCount)
+        }
+    }
+
     @Test fun documentPickerCancelReviewRemoveAndSendPreserveDraft() {
         MockWebServer().use { server ->
             val picker = Picker().apply { bytes = markdown.toByteArray(); cancelled = true }
@@ -224,6 +345,36 @@ class ChatUploadTest {
             assertTrue(prompt.contains(markdown) && prompt.endsWith("Cek contoh"))
             assertEquals(prompt, messages.first().content)
             assertFalse(messages.first().hasPhoto)
+        }
+    }
+
+    @Test fun multiAttachmentTrayCanDropOneAndSendTheRest() {
+        MockWebServer().use { server ->
+            val picker = Picker().apply { bytes = "first-text".toByteArray() }
+            val messages = mutableStateListOf<ChatMessage>()
+            val target = endpoint(server)
+            server.enqueue(MockResponse().setBody(ok))
+            compose.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
+                MyApplicationTheme { HermesChatScreen(client, target, messages = messages) }
+            } }
+            pick(false)
+            waitForUpload()
+            picker.bytes = "second-text".toByteArray()
+            pick(false)
+            compose.waitUntil(10000) { compose.onAllNodesWithTag("chat_attachment").fetchSemanticsNodes().size == 2 }
+            compose.onAllNodesWithTag("remove_attachment")[0].performClick()
+            picker.photo = true
+            picker.bytes = imageBytes()
+            pick(true)
+            compose.waitUntil(10000) { compose.onAllNodesWithTag("chat_attachment").fetchSemanticsNodes().size == 2 }
+            assertEquals(0, server.requestCount)
+            compose.onNodeWithTag("hermes_send_button").performClick()
+            compose.waitUntil(10000) { messages.lastOrNull()?.content == "Siap" }
+            val request = server.takeRequest().body.readUtf8()
+            assertFalse(request.contains("first-text"))
+            assertTrue(request.contains("second-text") && request.contains("image_url"))
+            assertEquals(1, server.requestCount)
+            compose.onNodeWithTag("chat_attachment").assertDoesNotExist()
         }
     }
 }

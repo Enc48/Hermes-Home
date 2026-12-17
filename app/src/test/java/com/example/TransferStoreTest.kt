@@ -10,7 +10,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class TransferStoreTest {
-    @Test fun cancellationKeepsCompletedFilesAndMarksPartialProgressRetryable() {
+    @Test fun cancellationKeepsCompletedFilesAndRetriesOnlyFailures() {
         val batch = UploadBatch("batch", "work", "profile", "Fixture server", entries = listOf(
             UploadEntry("content://fixture/private-source", "private-file.txt", "/private-destination", 32, UploadState.SUCCEEDED, 32),
             UploadEntry("content://fixture/failed", "failed.txt", "/private-destination", state = UploadState.FAILED, error = "Permission denied"),
@@ -20,7 +20,8 @@ class TransferStoreTest {
         assertFalse(saved.active)
         assertEquals(1, saved.succeeded)
         assertEquals(32L, saved.completedBytes)
-        assertEquals(listOf("failed.txt", "running.txt"), saved.retryable.map { it.name })
+        assertEquals(listOf("failed.txt"), saved.retryable.map { it.name })
+        assertEquals(UploadState.CANCELLED, saved.entries.last().state)
         assertEquals(12L, saved.entries.last().bytes)
     }
 

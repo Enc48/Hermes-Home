@@ -19,6 +19,43 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [28])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TerminalMotionTest {
+    @Test fun tmuxDragReadsHistoryOnceAndIgnoresSidewaysAndForwardMovement() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val tab = SshTerminalSession(coroutineScope = scope)
+        val policy = com.example.data.ssh.SshBackgroundPolicy
+        val store = com.example.data.ssh.TmuxStore(context)
+        policy.setTmuxEnabled(context, true)
+        try {
+            val config = com.example.data.model.ServerConfig("fixture.invalid", 22, "fixture", "fixture")
+            tab.sshFactory = { throw SecurityException("test transport blocked") }
+            tab.connectTmux(config, store, requireNotNull(store.reserve(config, "verified")))
+            var reads = 0
+            val view = TerminalView(context).apply {
+                session = tab
+                layout(0, 0, 720, 640)
+                onTmuxHistory = { reads++ }
+            }
+            fun swipe(dx: Float, dy: Float) {
+                val start = SystemClock.uptimeMillis()
+                for (i in 0..5) {
+                    val action = when (i) { 0 -> MotionEvent.ACTION_DOWN; 5 -> MotionEvent.ACTION_UP; else -> MotionEvent.ACTION_MOVE }
+                    val event = MotionEvent.obtain(start, start + i * 20L, action, 300f + i * dx, 300f + i * dy, 0)
+                    view.onTouchEvent(event)
+                    event.recycle()
+                }
+            }
+            swipe(60f, 10f)
+            swipe(0f, -50f)
+            assertEquals(0, reads)
+            swipe(0f, 60f)
+            assertEquals(1, reads)
+            view.onTmuxHistory = null
+            swipe(0f, 60f)
+            assertEquals(1, reads)
+        } finally { policy.reset(context); scope.cancel() }
+    }
+
     @Test fun terminalMovesForSubRowDragsAndRestoresEachSessionsPixelPosition() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)

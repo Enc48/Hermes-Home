@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+internal val agentEfforts = listOf("", "low", "medium", "high", "xhigh", "max")
+
 data class AppPreferences(
     val terminalFontSize: Int = 12,
     val terminalFont: String = "jetbrains",
@@ -22,7 +24,10 @@ data class AppPreferences(
     val showHiddenFiles: Boolean = false,
     val themeMode: String = "system",
     val terminalPalette: String = "hermes",
-    val chatFocused: Boolean = true
+    val chatFocused: Boolean = true,
+    val agentEffort: String = "",
+    val denyAgentRequests: Boolean = false,
+    val providerCopyOnly: Boolean = false
 ) {
     fun normalized() = copy(
         terminalPalette = TerminalPalette.from(terminalPalette).id,
@@ -34,6 +39,7 @@ data class AppPreferences(
         chatFontSize = chatFontSize.coerceIn(12, 22),
         answerStyle = answerStyle.takeIf { it in listOf("concise", "steps", "detailed") } ?: "steps",
         chatEffort = chatEffort.takeIf { it in listOf("", "low", "medium", "high") } ?: "",
+        agentEffort = agentEffort.takeIf { it in agentEfforts } ?: "",
         hermesInstructions = hermesInstructions.take(2000),
         appLanguage = appLanguage.takeIf { it in listOf("system", "id", "en") } ?: "id",
         themeMode = themeMode.takeIf { it in listOf("system", "light", "dark") } ?: "system",
@@ -68,6 +74,9 @@ class AppPreferencesStore(context: Context) : AutoCloseable {
         chatFocused = prefs.getBoolean("chat_focused", true),
         chatEnterSends = prefs.getBoolean("chat_enter_sends", false),
         answerStyle = prefs.getString("answer_style", "steps") ?: "steps",
+        agentEffort = prefs.getString("agent_effort", "") ?: "",
+        denyAgentRequests = prefs.getBoolean("agent_deny_requests", false),
+        providerCopyOnly = prefs.getBoolean("provider_copy_only", false),
         chatEffort = prefs.getString("chat_effort", "") ?: "",
         hermesInstructions = prefs.getString("hermes_instructions", "") ?: "",
         appLanguage = prefs.getString("app_language", "id") ?: "id",
@@ -91,6 +100,9 @@ class AppPreferencesStore(context: Context) : AutoCloseable {
             .putBoolean("chat_enter_sends", next.chatEnterSends)
             .putString("answer_style", next.answerStyle)
             .putString("chat_effort", next.chatEffort)
+            .putString("agent_effort", next.agentEffort)
+            .putBoolean("agent_deny_requests", next.denyAgentRequests)
+            .putBoolean("provider_copy_only", next.providerCopyOnly)
             .putString("hermes_instructions", next.hermesInstructions)
             .putString("app_language", next.appLanguage)
             .putString("theme_mode", next.themeMode)

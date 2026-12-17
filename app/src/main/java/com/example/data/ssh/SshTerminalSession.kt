@@ -1,6 +1,8 @@
 package com.example.data.ssh
 
 import com.example.data.model.ServerConfig
+import com.jcraft.jsch.Channel as SshChannel
+import com.jcraft.jsch.ChannelExec
 import com.jcraft.jsch.ChannelShell
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
@@ -10,19 +12,25 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+internal enum class SshStop { MANUAL, BACKGROUND, REMOVED, EXIT }
 
 class SshTerminalSession(
     val id: String = UUID.randomUUID().toString(),
     initialTitle: String = "bash",
     private val coroutineScope: CoroutineScope,
+    private val onUnexpectedLoss: () -> Unit = {},
+    private val terminalText: (String, String) -> String = { id, _ -> id },
     private val onConnectionRequested: () -> Unit = {}
 ) {
     private val _title = MutableStateFlow(initialTitle)
@@ -54,8 +62,26 @@ class SshTerminalSession(
         _title.value = newTitle
     }
 
+    internal var network = SshNetwork()
+    internal var sshFactory: () -> JSch = ::JSch
+    private var openingSession: Session? = null
     @Volatile private var session: Session? = null
-    @Volatile private var channel: ChannelShell? = null
+    @Volatile private var channel: SshChannel? = null
+    @Volatile private var tmux: TmuxTab? = null
+    internal suspend fun tmuxHistory(): List<String> = withContext(Dispatchers.IO) {
+        val current = checkNotNull(session)
+        val target = checkNotNull(tmuxTarget)
+        check(current.isConnected && target.matches(checkNotNull(lastConfig), current.hostKey.key))
+        val rows = readTmuxHistory(current, target)
+        check(current === session && current.isConnected && tmuxTarget == target)
+        rows
+    }
+
+    internal val usesTmux get() = tmux != null
+    internal val tmuxTarget get() = tmux?.target
+    internal val tmuxName get() = tmuxTarget?.name
+    @Volatile internal var tmuxUnavailable = false
+        private set
     @Volatile private var outputStream: OutputStream? = null
     private var readJob: Job? = null
 
@@ -69,6 +95,8 @@ class SshTerminalSession(
     private var connectJob: Job? = null
     private var reconnectJob: Job? = null
     @Volatile private var keepConnected = false
+    private var connectedAtNanos = 0L
+    private var connectedAttempt = 0
     private val _reconnectAttempt = MutableStateFlow(0)
     val reconnectAttempt = _reconnectAttempt.asStateFlow()
     private val generation = java.util.concurrent.atomic.AtomicLong()
@@ -88,19 +116,23 @@ class SshTerminalSession(
             } catch (e: Exception) {
                 synchronized(this@SshTerminalSession) {
                     if (input.generation != generation.get()) return@synchronized
-                    _connectionState.value = TerminalConnectionState.Error("Gagal mengirim input: ${e.message}")
-                    disconnectInternal()
-                    lastConfig?.let { if (SshConnectionPolicy.canRetry(e)) scheduleReconnect(it, 1) }
+                    val config = lastConfig
+                    if (!isLocal && config != null && _connectionState.value is TerminalConnectionState.Connected) {
+                        finishRemote(config, channel?.exitStatus ?: -1, e)
+                    } else {
+                        _connectionState.value = TerminalConnectionState.Error("Gagal mengirim input: ${e.message}")
+                        disconnectInternal()
+                    }
                 }
             }
         }
     }
     // Preserve the final bytes on EOF, but discard an old shell's queued output after reopening.
-    private data class Output(val bytes: ByteArray, val localRun: Long)
-    @Volatile private var localRun = 0L
+    private data class Output(val bytes: ByteArray, val outputRun: Long)
+    @Volatile private var outputRun = 0L
     private val pendingOutput = Channel<Output>(64)
     private fun render(output: Output) = synchronized(engine.lock) {
-        if (output.localRun == localRun) engine.append(output.bytes)
+        if (output.outputRun == outputRun) engine.append(output.bytes)
     }
     private val outputJob by lazy { coroutineScope.launch(Dispatchers.Default) {
         for (first in pendingOutput) {
@@ -128,7 +160,13 @@ class SshTerminalSession(
             engine.resize(cols, lines)
             _revision.value++
             localPty?.resize(cols, lines)
-            try { channel?.setPtySize(cols, lines, 0, 0) } catch (_: Exception) { }
+            try {
+                when (val active = channel) {
+                    is ChannelShell -> active.setPtySize(cols, lines, 0, 0)
+                    is ChannelExec -> active.setPtySize(cols, lines, 0, 0)
+                    else -> Unit
+                }
+            } catch (_: Exception) { }
         }
     }
 
@@ -144,104 +182,186 @@ class SshTerminalSession(
         outputJob.start()
     }
 
-    fun connect(config: ServerConfig) {
+    internal val isRunning: Boolean get() = when (_connectionState.value) {
+        is TerminalConnectionState.Connected, is TerminalConnectionState.Connecting -> true
+        else -> false
+    }
+
+    @Volatile internal var lastStop: SshStop? = null
+        private set
+
+    @Synchronized internal fun disconnectIfRemote(reason: SshStop = SshStop.MANUAL) {
+        if (!isLocal && (isRunning || reconnectJob?.isActive == true)) stop(reason)
+    }
+
+    // Only an explicit choice in Terminal can start a tmux tab. Other callers keep the
+    // standard shell, and changing settings cannot convert a live tab on a retry.
+    @Synchronized internal fun connectTmux(config: ServerConfig, store: TmuxStore, target: TmuxTarget?) {
+        if (!isNewSession || isRunning || !config.isSshConfigured || !store.enabled) return
+        tmux = TmuxTab(store, target)
+        connect(config)
+    }
+
+    @Synchronized internal fun openPlainShell() {
+        val config = lastConfig ?: return
+        if (!usesTmux || isRunning) return
+        tmux = null // The bookmark remains available from the host picker.
+        connect(config)
+    }
+
+    @Synchronized fun connect(config: ServerConfig) {
         if (isLocal) return // A phone tab never changes into an SSH destination.
         if (_connectionState.value is TerminalConnectionState.Connected ||
             (_connectionState.value is TerminalConnectionState.Connecting && _reconnectAttempt.value == 0)) return
+        val previous = lastConfig
+        if (usesTmux && previous != null && !config.sameSshAccount(previous)) return
         reconnectJob?.cancel()
         keepConnected = true
         openConnection(config, 0)
     }
 
     private fun openConnection(config: ServerConfig, attempt: Int) {
+        disconnectInternal()
+        val token = generation.get()
+        outputRun = token
+        _reconnectAttempt.value = attempt
+        lastStop = null
+        tmuxUnavailable = false
+        val persistent = tmux
+        if (persistent != null && !persistent.store.enabled) {
+            keepConnected = false
+            _reconnectAttempt.value = 0
+            _connectionState.value = TerminalConnectionState.Error(terminalText(
+                "Aktifkan tmux lagi untuk melanjutkan sesi.", "Enable tmux again to resume this session."))
+            return
+        }
         if (!config.isSshConfigured) {
-            _connectionState.value = TerminalConnectionState.Error(
-                "Konfigurasi SSH belum lengkap. Buka tab Settings untuk mengisi Host, User, dan Password."
-            )
-            appendOutput("\u001B[31m[ERROR] SSH credentials missing in Settings.\u001B[0m\n")
+            keepConnected = false
+            val message = terminalText("Lengkapi host, pengguna, dan kata sandi SSH di Setelan.",
+                "Complete your SSH connection details in Settings.")
+            _connectionState.value = TerminalConnectionState.Error(message)
+            appendOutput("\u001B[31m[ERROR] $message\u001B[0m\n")
             return
         }
 
         if (lastConfig != config) recentIds.value = emptyList()
         lastConfig = config
-        _reconnectAttempt.value = attempt
         _connectionState.value = TerminalConnectionState.Connecting
-        onConnectionRequested()
+        // The same foreground service owns the whole retry cycle, including backoff.
+        if (attempt == 0) onConnectionRequested()
         appendOutput("\u001B[33mConnecting to ${config.sshUser}@${config.sshHost}:${config.sshPort}...\u001B[0m\n")
-
-        disconnectInternal()
-        val token = generation.get()
         connectJob = coroutineScope.launch(Dispatchers.IO) {
             var newSession: Session? = null
             try {
-                val jsch = JSch()
-                val trust = com.example.data.security.SshTrust.configure(jsch)
+                val jsch = sshFactory()
+                val trust = com.example.data.security.SshTrust.configure(jsch, coroutineContext[Job])
                 newSession = jsch.getSession(config.sshUser, config.sshHost, config.sshPort)
                 newSession.setPassword(config.sshPassword)
                 newSession.userInfo = trust
                 newSession.setConfig("StrictHostKeyChecking", "ask")
                 newSession.setConfig("PreferredAuthentications", "password,keyboard-interactive")
-                SshConnectionPolicy.configure(newSession)
+                SshConnectionPolicy.configureTerminal(newSession)
+                synchronized(this@SshTerminalSession) {
+                    if (generation.get() != token) return@launch
+                    openingSession = newSession
+                }
+                ensureActive()
                 newSession.connect(15000)
+                ensureActive()
 
-                val newChannel = newSession.openChannel("shell") as ChannelShell
-                newChannel.setPtyType("xterm-256color", columns, rows, 0, 0)
+                val newChannel: SshChannel = if (persistent == null) {
+                    (newSession.openChannel("shell") as ChannelShell).apply {
+                        setPtyType("xterm-256color", columns, rows, 0, 0)
+                    }
+                } else {
+                    openTmuxChannel(newSession, config, persistent)
+                }
                 // JSch's channel streams must be created before connect so its packet reader
                 // is attached before the shell request starts sending the greeting.
                 val newInput: InputStream = newChannel.inputStream
                 val newOutput: OutputStream = newChannel.outputStream
+                ensureActive()
+                if (persistent != null) persistent.verify(config, newSession.hostKey.key, terminalText)
                 newChannel.connect(10000)
                 synchronized(this@SshTerminalSession) {
                     if (generation.get() != token) {
                         newSession.disconnect()
                         return@launch
                     }
+                    openingSession = null
                     session = newSession
                     channel = newChannel
                     outputStream = newOutput
+                    connectedAtNanos = System.nanoTime()
+                    connectedAttempt = attempt
+                    _reconnectAttempt.value = 0
+                    _connectionState.value = TerminalConnectionState.Connected(config.sshHost, config.sshUser)
+                    if (persistent == null && attempt > 0) appendOutput("\n[SSH] " + terminalText(
+                        "Shell baru terbuka. Perintah sebelumnya tidak dikirim ulang.",
+                        "New shell opened. Previous commands were not resent.") + "\n")
                 }
 
-                withContext(Dispatchers.Main) {
-                    if (generation.get() == token) {
-                        _reconnectAttempt.value = 0
-                        _connectionState.value = TerminalConnectionState.Connected(config.sshHost, config.sshUser)
+                val bytes = ByteArray(8192)
+                var failure: Exception? = null
+                try {
+                    while (isActive && generation.get() == token) {
+                        val count = newInput.read(bytes)
+                        if (count < 0) break
+                        pendingOutput.send(Output(bytes.copyOf(count), token))
                     }
+                } catch (error: Exception) {
+                    ensureActive()
+                    failure = error
                 }
-
-                val outputReader = coroutineScope.launch(Dispatchers.IO) {
-                    val bytes = ByteArray(8192)
-                    try {
-                        while (isActive && generation.get() == token) {
-                            val count = newInput.read(bytes)
-                            if (count < 0) break
-                            pendingOutput.send(Output(bytes.copyOf(count), 0L))
-                        }
-                    } catch (_: Exception) { }
+                // EOF can precede exit-status on a live channel. A closed channel cannot
+                // deliver any more packets. Never turn a delayed normal exit into a retry.
+                for (poll in 1..20) {
+                    if (newChannel.exitStatus >= 0 || newChannel.isClosed || !newSession.isConnected) break
+                    delay(50)
                 }
-                readJob = coroutineScope.launch(Dispatchers.IO) {
-                    outputReader.join()
-                    delay(100)
-                    synchronized(this@SshTerminalSession) {
-                        if (generation.get() == token) {
-                            _connectionState.value = TerminalConnectionState.Disconnected
-                            appendOutput("\n[DISCONNECTED] Server menutup sesi (exit ${newChannel.exitStatus}).\n")
-                            disconnectInternal()
-                            if (newChannel.exitStatus < 0) scheduleReconnect(config, 1)
-                        }
-                    }
+                synchronized(this@SshTerminalSession) {
+                    if (generation.get() != token) return@launch
+                    finishRemote(config, newChannel.exitStatus, failure)
                 }
             } catch (e: Exception) {
                 newSession?.disconnect()
-                if (generation.get() != token || e is kotlinx.coroutines.CancellationException) return@launch
-                withContext(Dispatchers.Main) {
-                    val errMsg = e.localizedMessage ?: "Unknown SSH connection error"
-                    _connectionState.value = TerminalConnectionState.Error(errMsg)
+                synchronized(this@SshTerminalSession) {
+                    if (generation.get() != token || e is kotlinx.coroutines.CancellationException) return@launch
+                    openingSession = null
+                    tmuxUnavailable = (e as? TmuxFailure)?.unavailable == true
+                    val errMsg = e.localizedMessage ?: terminalText("Koneksi SSH gagal.", "SSH connection failed.")
                     appendOutput("\u001B[31m[CONNECTION FAILED] $errMsg\u001B[0m\n")
-                    appendOutput("\u001B[90mPeriksa jaringan dan alamat host.\u001B[0m\n")
+                    disconnectInternal()
+                    if (e is TmuxFailure || !SshConnectionPolicy.canRetry(e) || !scheduleReconnect(config, attempt + 1)) {
+                        keepConnected = false
+                        _reconnectAttempt.value = 0
+                        _connectionState.value = TerminalConnectionState.Error(errMsg)
+                    }
                 }
-                disconnectInternal()
-                if (SshConnectionPolicy.canRetry(e)) scheduleReconnect(config, attempt + 1)
             }
+        }
+    }
+
+    // Keep the branch type public: inferring the common superclass of ChannelShell and
+    // ChannelExec emits a checkcast to JSch's package-private ChannelSession at runtime.
+    private suspend fun openTmuxChannel(transport: Session, config: ServerConfig, tab: TmuxTab): SshChannel {
+        val hostKey = transport.hostKey.key
+        tab.verify(config, hostKey, terminalText)
+        // A timeout or interrupted probe is a transport error, not evidence of a missing package.
+        val available = supportsTmux(transport)
+        if (!transport.isConnected) throw java.io.IOException("SSH disconnected")
+        if (!available) throw TmuxFailure(terminalText(
+            "tmux tidak tersedia untuk akun SSH ini.", "tmux unavailable for this SSH account."), unavailable = true)
+        val job = kotlinx.coroutines.currentCoroutineContext()
+        val command = synchronized(tab) {
+            job.ensureActive()
+            tab.prepare(config, hostKey, terminalText)
+        }
+        appendOutput("[tmux] " + terminalText("Membuka sesi…\n", "Opening session…\n"))
+        return (transport.openChannel("exec") as ChannelExec).apply {
+            setPty(true)
+            setPtyType("xterm-256color", columns, rows, 0, 0)
+            setCommand(command)
         }
     }
 
@@ -253,7 +373,7 @@ class SshTerminalSession(
         keepConnected = false
         reconnectJob?.cancel()
         isLocal = true
-        localRun = token
+        outputRun = token
         recentIds.value = emptyList()
         _connectionState.value = TerminalConnectionState.Connecting
         onConnectionRequested()
@@ -301,6 +421,19 @@ class SshTerminalSession(
         }
     }
 
+    // A command approved in Chat belongs only to the original connection attempt.
+    internal suspend fun sendWhenConnected(command: String): Boolean {
+        val token = generation.get()
+        val state = connectionState.first { it !is TerminalConnectionState.Connecting }
+        return synchronized(this) {
+            // An attached pane may be running an editor or a password prompt.
+            if (isLocal || usesTmux || token != generation.get() || state !is TerminalConnectionState.Connected ||
+                channel?.isConnected != true) return@synchronized false
+            sendCommand(command)
+            true
+        }
+    }
+
     fun sendCommand(command: String) {
         if (!isLocal) {
             val firstWord = command.trim().substringBefore(' ')
@@ -312,6 +445,7 @@ class SshTerminalSession(
 
     fun sendRawBytes(bytes: ByteArray) {
         val token = generation.get()
+        if (token != outputRun || _connectionState.value !is TerminalConnectionState.Connected) return
         if (localPty != null || (outputStream != null && channel?.isConnected == true)) {
             pendingInput.trySend(Input(token, bytes))
         }
@@ -344,29 +478,75 @@ class SshTerminalSession(
     }
 
     private fun appendOutput(newText: String) {
-        pendingOutput.trySend(Output(newText.replace("\n", "\r\n").toByteArray(Charsets.UTF_8), localRun))
+        pendingOutput.trySend(Output(newText.replace("\n", "\r\n").toByteArray(Charsets.UTF_8), outputRun))
     }
 
-    fun disconnect() {
+    @Synchronized fun disconnect() = stop(SshStop.MANUAL)
+
+    private fun stop(reason: SshStop) {
+        lastStop = reason
         keepConnected = false
         reconnectJob?.cancel()
         _reconnectAttempt.value = 0
         disconnectInternal()
         _connectionState.value = TerminalConnectionState.Disconnected
         if (isLocal) appendOutput("\n[Android shell closed]\n")
-        else appendOutput("\n\u001B[33m[DISCONNECTED] Sesi SSH dihentikan oleh pengguna.\u001B[0m\n")
+        else appendOutput("\n[SSH] " + if (usesTmux) terminalText(
+            "Koneksi ditutup. Sesi tmux yang masih berjalan bisa dilanjutkan.\n",
+            "Disconnected. You can resume tmux if the session is still running.\n") else terminalText(
+            "Koneksi ditutup. Sambung ulang membuka shell baru.\n", "Disconnected. Reconnecting opens a new shell.\n"))
     }
 
-    private fun scheduleReconnect(config: ServerConfig, attempt: Int) {
-        if (!keepConnected) return
-        val wait = SshConnectionPolicy.retryDelay(attempt) ?: return
-        _reconnectAttempt.value = attempt
-        _connectionState.value = TerminalConnectionState.Connecting
-        appendOutput("\n[SSH] Menghubungkan ulang ($attempt/6)…\n")
-        reconnectJob = coroutineScope.launch {
-            delay(wait)
-            if (keepConnected) openConnection(config, attempt)
+    // Called under the session lock by the first reader or writer to observe the drop.
+    private fun finishRemote(config: ServerConfig, exit: Int, failure: Exception?) {
+        disconnectInternal()
+        if (exit >= 0) {
+            keepConnected = false
+            lastStop = SshStop.EXIT
+            // tmux returns zero both on detach and when its last shell ends. Neither
+            // event should trigger a retry or deletion of a potentially live bookmark.
+            val message = when {
+                !usesTmux -> terminalText("Shell selesai (exit $exit).", "Shell exited (exit $exit).")
+                exit == 0 -> terminalText("tmux dilepas atau sesi selesai.", "tmux detached or the session ended.")
+                else -> terminalText("tmux gagal (exit $exit). Sesi mungkin sudah berakhir. Buka tab baru untuk memulai lagi.",
+                    "tmux failed (exit $exit). The session may have ended. Open a new tab to start again.")
+            }
+            _connectionState.value = if (usesTmux && exit != 0) TerminalConnectionState.Error(message)
+                else TerminalConnectionState.Disconnected
+            appendOutput("\n[SSH] $message\n")
+            return
         }
+        // JSch uses -1 when the server supplied no exit-status, including transport loss.
+        val message = terminalText("Koneksi SSH terputus tanpa status keluar.", "SSH connection lost without an exit status.")
+        appendOutput("\n[SSH] $message\n")
+        val connectedMillis = (System.nanoTime() - connectedAtNanos) / 1_000_000
+        val attempt = SshConnectionPolicy.nextRetryAfterDrop(connectedAttempt, connectedMillis)
+        if ((failure != null && !SshConnectionPolicy.canRetry(failure)) || !scheduleReconnect(config, attempt)) {
+            keepConnected = false
+            _reconnectAttempt.value = 0
+            _connectionState.value = TerminalConnectionState.Error(message)
+        }
+        onUnexpectedLoss()
+    }
+
+    private fun scheduleReconnect(config: ServerConfig, attempt: Int): Boolean {
+        if (!keepConnected || tmux?.store?.enabled == false) return false
+        // A transport that failed while Android lost its route should wait rather
+        // than exhausting the final attempt in airplane mode.
+        val retryNumber = if (network.state.value?.online == false) 1 else attempt
+        val wait = SshConnectionPolicy.retryDelay(retryNumber) ?: return false
+        _reconnectAttempt.value = retryNumber
+        _connectionState.value = TerminalConnectionState.Connecting
+        val retry = terminalText("Menyambung ulang", "Reconnecting")
+        appendOutput("\n[SSH] $retry ($retryNumber/${SshConnectionPolicy.MAX_RETRIES})…\n")
+        val token = generation.get()
+        reconnectJob = coroutineScope.launch {
+            network.awaitRetry(wait)
+            synchronized(this@SshTerminalSession) {
+                if (isActive && keepConnected && generation.get() == token) openConnection(config, retryNumber)
+            }
+        }
+        return true
     }
 
     @Synchronized private fun disconnectInternal() {
@@ -376,23 +556,27 @@ class SshTerminalSession(
         localPty = null // The reader releases the PTY in use{} after its bounded read returns.
         readJob?.cancel()
         readJob = null
-        try {
-            channel?.disconnect()
-        } catch (_: Exception) {}
+        val oldChannel = channel
+        val oldSession = session ?: openingSession
         channel = null
         outputStream = null
-
-        try {
-            session?.disconnect()
-        } catch (_: Exception) {}
         session = null
+        openingSession = null
+        // JSch can write a close packet. Never do this on the activity's onStop thread.
+        // The owner scope may be cancelled immediately after destroy().
+        if (oldSession != null) CoroutineScope(Dispatchers.IO).launch {
+            try { oldChannel?.disconnect() } catch (_: Exception) { }
+            try { oldSession.disconnect() } catch (_: Exception) { }
+        }
     }
 
-    fun destroy() {
+    @Synchronized fun destroy() {
         keepConnected = false
         reconnectJob?.cancel()
         resizeJob?.cancel()
         disconnectInternal()
+        _reconnectAttempt.value = 0
+        _connectionState.value = TerminalConnectionState.Disconnected
         pendingOutput.close()
         outputJob.cancel()
         pendingInput.close()

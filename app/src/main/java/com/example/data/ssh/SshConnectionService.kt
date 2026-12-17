@@ -1,94 +1,126 @@
 package com.example.data.ssh
 
-import android.app.*
+import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.os.*
-import androidx.core.app.NotificationCompat
+import android.os.Build
+import android.os.PowerManager
 import androidx.core.app.ServiceCompat
-import com.example.MainActivity
-import com.example.R
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+
+internal data class TerminalStatus(val connected: Int, val connecting: Int, val local: Boolean, val offline: Boolean = false) {
+    val hasSsh get() = connected + connecting > 0
+}
+
+internal fun List<SshTerminalSession>.terminalStatus(): TerminalStatus {
+    var connected = 0
+    var connecting = 0
+    var local = false
+    for (session in this) {
+        when (session.connectionState.value) {
+            is TerminalConnectionState.Connected -> if (session.isLocal) local = true else connected++
+            is TerminalConnectionState.Connecting -> if (session.isLocal) local = true else connecting++
+            else -> Unit
+        }
+    }
+    return TerminalStatus(connected, connecting, local)
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SshConnectionService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var wakeLock: PowerManager.WakeLock? = null
     private lateinit var manager: SshTerminalManager
+    private var lastStartId = 0
+    private var foreground = false
+    private var stopMonitoring: (() -> Unit)? = null
 
     override fun onCreate() {
         super.onCreate()
         manager = SshSessionHost.manager(this)
-        val notifications = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= 26) notifications.createNotificationChannel(
-            NotificationChannel(CHANNEL, getString(R.string.ssh_notification_channel), NotificationManager.IMPORTANCE_LOW))
-        ServiceCompat.startForeground(this, ID, notification(0),
-            if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
+        SshNotifications.createChannels(this)
+        val initial = manager.sessions.value.terminalStatus()
+        // Promotion is mandatory even without POST_NOTIFICATIONS. Android may revoke
+        // background-start eligibility between the activity request and service creation.
+        try {
+            ServiceCompat.startForeground(this, SshNotifications.STATUS_ID,
+                SshNotifications.ongoing(this, initial),
+                if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
+            foreground = true
+        } catch (error: RuntimeException) {
+            if (error !is IllegalStateException && error !is SecurityException) throw error
+            android.util.Log.w("SshConnectionService", "SSH foreground promotion denied", error)
+            stopSelf()
+            return
+        }
+        stopMonitoring = manager.network.monitor(getSystemService(android.net.ConnectivityManager::class.java))
         wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:ssh").apply { setReferenceCounted(false) }
         scope.launch {
             manager.sessions.flatMapLatest { sessions ->
-                if (sessions.isEmpty()) flowOf(false) else combine(sessions.map { it.connectionState }) { states ->
-                    states.indices.any { i -> !sessions[i].isLocal &&
-                        (states[i] is TerminalConnectionState.Connected || states[i] is TerminalConnectionState.Connecting) }
+                if (sessions.isEmpty()) flowOf(sessions.terminalStatus())
+                else combine(sessions.map { it.connectionState }) { sessions.terminalStatus() }
+            }.combine(manager.network.state) { status, network ->
+                status.copy(offline = network?.online == false && status.connected == 0 && status.connecting > 0)
+            }.distinctUntilChanged().onEach { status ->
+                if (status.hasSsh || status.local) SshNotifications.update(this@SshConnectionService, status)
+            }.distinctUntilChanged { previous, next -> previous.hasSsh && next.hasSsh && previous.offline == next.offline }.collectLatest { status ->
+                if (status.offline) return@collectLatest
+                if (status.hasSsh) {
+                    // Renew a bounded lease through connect and backoff, independent of tab counts.
+                    try {
+                        while (isActive) {
+                            wakeLock?.acquire(120_000L)
+                            delay(60_000L)
+                        }
+                    } finally {
+                        releaseWakeLock()
+                    }
+                } else if (!status.local) {
+                    delay(750)
+                    val current = manager.sessions.value.terminalStatus()
+                    if (!current.hasSsh && !current.local) stopSelfResult(lastStartId)
                 }
-            }.collectLatest { active ->
-                if (active) {
-                    wakeLock?.acquire(120_000L)
-                    while (isActive) { delay(60_000L); wakeLock?.acquire(120_000L) }
-                } else if (wakeLock?.isHeld == true) wakeLock?.release()
-            }
-        }
-        scope.launch {
-            manager.sessions.flatMapLatest { sessions ->
-                if (sessions.isEmpty()) flowOf(emptyList()) else combine(sessions.map { it.connectionState }) { it.toList() }
-            }.collectLatest { states ->
-                val count = states.count { it is TerminalConnectionState.Connected || it is TerminalConnectionState.Connecting }
-                notifications.notify(ID, notification(count))
-                if (count == 0) { delay(750); stopSelf() }
             }
         }
     }
 
-    private fun notification(count: Int): Notification {
-        val localized = com.example.ui.i18n.AppLanguage.context(this)
-        val open = PendingIntent.getActivity(this, 7400,
-            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val disconnect = PendingIntent.getService(this, 7401,
-            Intent(this, SshConnectionService::class.java).setAction(ACTION_DISCONNECT),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        return NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_sys_upload_done)
-            .setContentTitle(localized.getString(R.string.ssh_active))
-            .setContentText(localized.getString(R.string.ssh_active_count, count))
-            .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .addAction(0, localized.getString(R.string.disconnect_all), disconnect).build()
+    private fun releaseWakeLock() {
+        wakeLock?.let { if (it.isHeld) it.release() }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_DISCONNECT) { manager.disconnectAll(); stopSelf() }
+        // A permission/channel change does not emit a new terminal state.
+        if (foreground && lastStartId != 0) {
+            val current = manager.sessions.value.terminalStatus()
+            if (current.hasSsh || current.local) SshNotifications.update(this, current)
+        }
+        lastStartId = startId
         return START_NOT_STICKY
     }
-    override fun onTaskRemoved(rootIntent: Intent?) { SshSessionHost.close(); stopSelf() }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (SshBackgroundPolicy.keepAfterSwipe(this) && manager.sessions.value.terminalStatus().hasSsh) return
+        manager.disconnectRemoteSessions(SshStop.REMOVED)
+        if (!manager.sessions.value.terminalStatus().local) stopSelf()
+    }
+
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        val count = manager.sessions.value.count { it.connectionState.value is TerminalConnectionState.Connected || it.connectionState.value is TerminalConnectionState.Connecting }
-        getSystemService(NotificationManager::class.java).notify(ID, notification(count))
+        if (!foreground) return
+        SshNotifications.createChannels(this)
+        SshNotifications.update(this, manager.sessions.value.terminalStatus())
     }
+
     override fun onDestroy() {
         scope.cancel()
-        wakeLock?.let { if (it.isHeld) it.release() }
-        manager.disconnectAll()
+        stopMonitoring?.invoke()
+        stopMonitoring = null
+        releaseWakeLock()
+        if (foreground) ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
-    override fun onBind(intent: Intent?) = null
 
-    companion object {
-        private const val CHANNEL = "ssh_connections"
-        private const val ID = 7400
-        private const val ACTION_DISCONNECT = "com.example.DISCONNECT_SSH"
-    }
+    override fun onBind(intent: Intent?) = null
 }

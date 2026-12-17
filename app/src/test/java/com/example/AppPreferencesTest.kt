@@ -21,7 +21,8 @@ class AppPreferencesTest {
         val second = AppPreferencesStore(context)
         val next = AppPreferences(terminalFontSize = 19, terminalFont = "fira", extraKeys = false,
             keepScreenOn = true, previewPaste = false, chatFontSize = 18, chatTimestamps = true, chatEnterSends = true,
-            appLanguage = "en", filesSort = "modified", showHiddenFiles = true, themeMode = "dark", chatEffort = "high")
+            appLanguage = "en", filesSort = "modified", showHiddenFiles = true, themeMode = "dark", chatEffort = "high",
+            agentEffort = "max", denyAgentRequests = true, providerCopyOnly = true)
         first.update(next)
         shadowOf(android.os.Looper.getMainLooper()).idle()
         assertEquals(next, second.state.value)

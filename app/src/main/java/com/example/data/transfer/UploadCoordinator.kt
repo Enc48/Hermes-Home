@@ -5,7 +5,8 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.example.data.worker.SftpUploadWorker
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 
 // Separate WorkRequests allow cancellation without cancelling the next batch.
@@ -18,29 +19,20 @@ internal object UploadCoordinator {
         if (observer?.isActive == true) return
         val app = context.applicationContext
         observer = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            val reported = mutableSetOf<String>()
-            var initial = true
+            DownloadNotifications.clearStale(app)
             TransferStore(app).use { store ->
-                WorkManager.getInstance(app).getWorkInfosByTagFlow(SftpUploadWorker.TAG).collect { work ->
-                    val byId = work.associateBy { it.id.toString() }
-                    if (initial) {
-                        reported.addAll(store.read().filter { !it.active && byId[it.workId]?.state?.isFinished == true }.map { it.id })
-                        initial = false
+                WorkManager.getInstance(app).getWorkInfosByTagFlow(SftpUploadWorker.TAG)
+                    .map { work -> work.associate { it.id to it.state } }
+                    .distinctUntilChanged()
+                    .collect { states ->
+                        val finished = states.filterValues { it.isFinished }.mapKeys { it.key.toString() }
+                        store.read().filter { it.active }.forEach { batch ->
+                            val state = finished[batch.workId] ?: return@forEach
+                            store.finishInterrupted(batch.id, state == WorkInfo.State.CANCELLED, UploadIssue.UNKNOWN.name)
+                        }
+                        TransferNotifications.clearStale(app, states.filterValues { it == WorkInfo.State.RUNNING }.keys)
+                        store.publishResults(finished.keys)
                     }
-                    store.read().filter { it.active }.forEach { batch ->
-                        val info = byId[batch.workId] ?: return@forEach
-                        if (info.state.isFinished) store.finishInterrupted(batch.id, info.state == WorkInfo.State.CANCELLED,
-                            if (info.state == WorkInfo.State.CANCELLED) "Upload dibatalkan" else "Upload terhenti. Coba lagi.")
-                    }
-                    val running = work.filter { it.state == WorkInfo.State.RUNNING }
-                    TransferNotifications.clearStale(app, running.map { it.id }.toSet())
-                    val finished = store.read().filter { byId[it.workId]?.state?.isFinished == true }
-                    val newlyFinished = finished.filter { it.id !in reported }
-                    reported.addAll(finished.map { it.id })
-                    if (running.isEmpty()) newlyFinished.maxByOrNull { it.createdAt }?.let {
-                        TransferNotifications.finished(app, it)
-                    }
-                }
             }
         }
     }

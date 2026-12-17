@@ -3,7 +3,6 @@ package com.example.ui.navigation
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import com.example.R
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -67,7 +66,6 @@ fun LiquidGlassBottomNav(
 ) {
     val tabs = remember { AppTab.entries }
     val motion = remember { GlassNavMotion(selectedTab.ordinal) }
-    val currentTab by rememberUpdatedState(selectedTab)
     val onSelect by rememberUpdatedState(onTabSelected)
     val haptic = LocalHapticFeedback.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -82,14 +80,15 @@ fun LiquidGlassBottomNav(
     val barHeight = (64 + 12 * (density.fontScale - 1f).coerceIn(0f, 1f)).dp
 
     fun select(index: Int) {
-        motion.target = index.toFloat()
-        if (index != currentTab.ordinal) {
+        // Several releases can arrive before Compose commits another frame.
+        if (index != motion.target.toInt()) {
+            motion.target = index.toFloat()
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onSelect(tabs[index])
         }
     }
 
-    LaunchedEffect(selectedTab) {
+    SideEffect {
         if (!motion.dragging) motion.target = selectedTab.ordinal.toFloat()
     }
     LaunchedEffect(motion, animationsEnabled) {
@@ -103,7 +102,7 @@ fun LiquidGlassBottomNav(
                 motion.settleFrom = null
             }
             if (animationsEnabled) {
-                motion.position.animateTo(target, spring(.72f, 580f, .001f), initialVelocity = motion.lastVelocity) {
+                motion.position.animateTo(target, spring(.84f, 780f, .01f), initialVelocity = motion.lastVelocity) {
                     motion.lastVelocity = velocity
                 }
             } else motion.position.snapTo(target)
@@ -136,6 +135,7 @@ fun LiquidGlassBottomNav(
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         down.consume()
+                        motion.dragVelocity = 0f
                         motion.pressed = true
                         val start = motion.displayPosition
                         val width = (size.width - 2 * inset).coerceAtLeast(1f)
@@ -189,7 +189,6 @@ fun LiquidGlassBottomNav(
                                 motion.settleFrom = motion.dragPosition
                                 motion.lastVelocity = 0f
                             }
-                            if (!released) motion.target = currentTab.ordinal.toFloat()
                             motion.dragging = false
                             motion.pressed = false
                         }
@@ -229,12 +228,12 @@ private fun GlassTab(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val color by animateColorAsState(if (selected) accent else idle, tween(if (animationsEnabled) 180 else 0), label = "${tab.tag}-color")
+    val color = if (selected) accent else idle
     val bounce = remember { Animatable(1f) }
     LaunchedEffect(selected, animationsEnabled) {
         if (selected && animationsEnabled) {
-            bounce.animateTo(1.13f, spring(.58f, 900f))
-            bounce.animateTo(1f, spring(.65f, 650f))
+            bounce.animateTo(1.09f, tween(85))
+            bounce.animateTo(1f, tween(130))
         } else bounce.snapTo(1f)
     }
     val label = when (tab) {

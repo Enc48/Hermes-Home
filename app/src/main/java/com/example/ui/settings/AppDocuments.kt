@@ -51,7 +51,7 @@ internal fun DocumentReader(doc: AppDocument, text: String?, close: () -> Unit) 
         Column(Modifier.fillMaxWidth().heightIn(max = 720.dp).testTag("document_reader").padding(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
                 PanelTitle(doc.icon, doc.label(), Modifier.weight(1f), Pal.Book)
-                IconButton(close, Modifier.testTag("close_document")) { Icon(Icons.Default.Close, tr("Tutup", "Close")) }
+                IconButton(close, Modifier.testTag("close_document")) { Icon(Icons.Default.Close, tr("Tutup", "Close"), tint = com.example.ui.components.Coral) }
             }
             val scroll = rememberScrollState()
             Box(Modifier.weight(1f, fill = false).fillMaxWidth().background(colors.background, RoundedCornerShape(16.dp)).padding(14.dp)) {

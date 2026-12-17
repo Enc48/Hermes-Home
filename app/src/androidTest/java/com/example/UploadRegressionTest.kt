@@ -77,12 +77,15 @@ class UploadRegressionTest {
                 awaitFinished(store, retryId)
                 assertEquals(1, store.find(retryId)!!.failed)
                 assertEquals("/missing-folder", store.find(retryId)!!.entries.single().destination)
-                withTimeout(10_000) {
-                    while (notifications.activeNotifications.count { it.notification.channelId.startsWith("sftp_upload") } != 1) delay(100)
-                }
-                val result = notifications.activeNotifications.single { it.notification.channelId.startsWith("sftp_upload") }
-                assertFalse(result.isOngoing)
-                assertNotNull(result.notification.contentIntent)
+                val ids = setOf(one, two, failed, after, retryId)
+                fun results() = notifications.activeNotifications.filter { !it.isOngoing && it.tag in ids }
+                withTimeout(10_000) { while (results().map { it.tag }.toSet() != ids) delay(100) }
+                assertEquals(ids.size, results().size)
+                results().forEach { assertNotNull(it.notification.contentIntent) }
+                TransferNotifications.opened(context, failed)
+                withTimeout(10_000) { while (results().any { it.tag == failed }) delay(100) }
+                assertEquals(ids - failed, results().map { it.tag }.toSet())
+                ids.forEach { TransferNotifications.opened(context, it) }
             }
         } finally {
             manager.close()
@@ -105,7 +108,7 @@ class UploadRegressionTest {
                 withTimeout(30_000) { while (SshTrust.pending.value == null) delay(100) }
                 val second = withContext(Dispatchers.IO) { UploadQueue.enqueue(context, listOf(Uri.fromFile(file)), storage.getActiveProfileId(), "/") }
                 withTimeout(10_000) { while (notifications.activeNotifications.none { it.isOngoing && it.notification.channelId.startsWith("sftp_upload") }) delay(100) }
-                assertEquals(1, notifications.activeNotifications.count { it.notification.channelId.startsWith("sftp_upload") })
+                assertEquals(1, notifications.activeNotifications.count { it.isOngoing && it.notification.channelId.startsWith("sftp_upload") })
                 val active = notifications.activeNotifications.single { it.isOngoing && it.notification.channelId.startsWith("sftp_upload") }
                 active.notification.actions.single().actionIntent.send()
                 withTimeout(10_000) { while (wm.getWorkInfoById(UUID.fromString(store.find(first)!!.workId)).get()!!.state != WorkInfo.State.CANCELLED) delay(100) }
@@ -210,7 +213,7 @@ class UploadRegressionTest {
                 tap.send()
                 waitFor("older result accepted") { TransferNavigation.destination.value?.batchId == first.id }
                 assertNotNull("Opening an older result must preserve the newer notification", posted(second.id))
-                posted(second.id)!!.notification.actions.single().actionIntent.send()
+                posted(second.id)!!.notification.actions.last().actionIntent.send()
                 waitFor("second opened") { context.getSharedPreferences("hermes_notification_state", Context.MODE_PRIVATE).getStringSet("opened_batches", emptySet()).orEmpty().contains(second.id) }
                 waitFor("second dismissed") { posted(second.id) == null }
                 TransferNotifications.finished(context, second)

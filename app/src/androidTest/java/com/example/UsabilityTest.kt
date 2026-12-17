@@ -87,6 +87,96 @@ class UsabilityTest {
         assertEquals(custom.mascot, storage.loadProfiles().first { it.id == original.id }.mascot)
     }
 
+    @Test fun savedAgentSwitchRestoresOnlyItsOwnHistoryAndDraftWithoutRequests() {
+        val vault = EncryptedStorage(context)
+        val profile = vault.loadProfiles().first()
+        val config = ServerConfig("fixture.invalid", 22, "fixture", "fixture", hermesBaseUrl = "https://fixture.invalid/v1")
+        vault.saveProfile(profile.copy(config = config))
+        vault.setActiveProfileId(profile.id)
+        val agent = com.example.data.agent.AgentConnection(
+            com.example.data.agent.AgentTarget(com.example.data.agent.AgentKind.HERMES), "", "demo", emptyList())
+        vault.saveAgent(profile.id, config, agent)
+        fun chat(title: String, id: String?) = HermesChatSession(title = title, messages = listOf(
+            ChatMessage(role = "user", content = title, agentId = id),
+            ChatMessage(role = "assistant", content = "Answer", agentId = id)))
+        val direct = chat("Direct", null)
+        val remote = chat("Remote", agent.id)
+        val other = chat("Other", "other")
+        listOf(direct, remote, other).forEach { assertTrue(vault.saveChatSession(it)) }
+        openApp()
+        compose.onNodeWithTag("tab_hermes").performClick()
+        fun checkSession(active: HermesChatSession, hidden: HermesChatSession) {
+            waitForTag("chat_message_${active.messages.first().id}")
+            compose.onNodeWithTag("chat_message_${hidden.messages.first().id}").assertDoesNotExist()
+            compose.onNodeWithTag("chat_history_button").performClick()
+            waitForTag("chat_session_${active.id}")
+            compose.onNodeWithTag("chat_session_${hidden.id}").assertDoesNotExist()
+            compose.onNodeWithTag("chat_session_${other.id}").assertDoesNotExist()
+            compose.onNodeWithTag("chat_session_${active.id}").performClick()
+        }
+        checkSession(remote, direct)
+        compose.onNodeWithTag("hermes_chat_input").performTextInput("Remote draft")
+        compose.onNodeWithTag("chat_destination").performClick()
+        compose.onNodeWithTag("switch_provider").performClick()
+        checkSession(direct, remote)
+        compose.onNodeWithTag("hermes_chat_input").assertTextEquals("").performTextInput("Direct draft")
+        compose.onNodeWithTag("chat_destination").performClick()
+        compose.onNodeWithTag("switch_agent").performClick()
+        checkSession(remote, direct)
+        compose.onNodeWithTag("hermes_chat_input").assertTextEquals("Remote draft")
+        assertEquals(3, vault.getChatSessionIds().size)
+        assertEquals(agent.id, vault.loadAgent(profile.id, config)?.id)
+    }
+
+    @Test fun backgroundCompletionPreservesSelectionAndEncryptedFolder() {
+        val vault = EncryptedStorage(context)
+        val folder = com.example.data.agent.ChatWorkspace("/work/Example", "demo-owner", "demo-agent")
+        vault.setDraftWorkspace("demo-agent", folder)
+        assertEquals(folder.path, vault.draftWorkspace("demo-agent")?.path)
+        assertTrue(vault.getChatSessionIds().isEmpty())
+        val user = ChatMessage(role = "user", content = "Inspect", agentId = "demo-agent")
+        val session = HermesChatSession(messages = listOf(user), workspace = folder)
+        vault.saveChatSession(session)
+        vault.setDraftWorkspace("demo-agent", null)
+        vault.setActiveChatSessionId("")
+        val answer = ChatMessage(role = "assistant", content = "Done", agentId = user.agentId)
+        assertFalse(vault.finishReply(session.id, user.copy(id = "other"), answer))
+        assertTrue(EncryptedStorage(context).finishReply(session.id, user, answer))
+        assertFalse(vault.finishReply(session.id, user, answer))
+        assertEquals("", vault.getActiveChatSessionId())
+        val restored = checkNotNull(vault.loadChatSession(session.id))
+        assertEquals(folder.path, restored.workspace?.path)
+        assertEquals(listOf(user, answer), restored.messages)
+        assertFalse(context.getSharedPreferences("homeserver_encrypted_vault", Context.MODE_PRIVATE).all.toString().contains(folder.path))
+        vault.deleteChatSession(session.id)
+        assertFalse(vault.finishReply(session.id, user, answer))
+        assertTrue(vault.getChatSessionIds().isEmpty())
+    }
+
+    @Test fun runCheckpointAndActivityAreEncryptedAndCannotReviveDeletedChats() {
+        val vault = EncryptedStorage(context)
+        val user = ChatMessage(role = "user", content = "Check", agentId = "sample")
+        val session = HermesChatSession(messages = listOf(user))
+        assertTrue(vault.saveChatSession(session))
+        vault.setActiveChatSessionId("")
+        val key = "run_offline_demo"
+        assertFalse(vault.checkpointRun(session.id, user.copy(agentId = "other"), key))
+        assertTrue(vault.checkpointRun(session.id, user, key))
+        assertFalse(vault.checkpointRun(session.id, user, "run_alternate"))
+        val pending = checkNotNull(EncryptedStorage(context).loadChatSession(session.id))
+        assertEquals(key, pending.messages.single().remoteId)
+        val result = ChatMessage(role = "assistant", content = "Done", agentId = user.agentId, remoteId = key,
+            activityCodes = listOf("READ/DONE", "TERMINAL/DONE"))
+        assertTrue(vault.finishReply(session.id, user, result))
+        assertEquals(result, vault.loadChatSession(session.id)?.messages?.last())
+        assertEquals("", vault.getActiveChatSessionId())
+        val stored = context.getSharedPreferences("homeserver_encrypted_vault", Context.MODE_PRIVATE).all.toString()
+        assertFalse(stored.contains(key) || stored.contains("TERMINAL/DONE"))
+        vault.deleteChatSession(session.id)
+        assertFalse(vault.checkpointRun(session.id, user, key))
+        assertFalse(vault.finishReply(session.id, user, result))
+    }
+
     @Test fun encryptedChatRestoresQuoteAndPhotoIndicator() {
         val earlier = ChatMessage(role = "assistant", content = "Contoh")
         val reply = ChatMessage(role = "user", content = "Lihat ini", replyToId = earlier.id, hasPhoto = true)
@@ -200,6 +290,11 @@ class UsabilityTest {
         if (compose.onAllNodesWithText("Percayai server").fetchSemanticsNodes().isNotEmpty()) compose.onNodeWithText("Percayai server").performClick()
         compose.waitUntil(20_000) { compose.onAllNodesWithTag("file_item_readme.txt").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("file_item_.hidden-test").assertDoesNotExist()
+        compose.onNodeWithTag("file_item_readme.txt").performClick()
+        compose.onNodeWithTag("transfer_review").assertIsDisplayed()
+        compose.onNodeWithTag("file_ask_preview").assertDoesNotExist()
+        compose.onNodeWithText("Batal").performClick()
+        compose.onNodeWithTag("download_panel").assertDoesNotExist()
         compose.onNodeWithTag("files_sort").performClick()
         compose.onNodeWithText("Tampilkan file tersembunyi").performClick()
         instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
@@ -393,8 +488,10 @@ class UsabilityTest {
         closeKeyboard()
         instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         compose.onNodeWithTag("terminal_session_picker").performClick()
-        compose.onNodeWithContentDescription("Tutup HP 1").performClick()
-        compose.onNodeWithText("Tutup sesi", useUnmergedTree = true).performClick()
+        compose.onNodeWithContentDescription("Opsi sesi HP 1").performClick()
+        compose.onNodeWithTag("close_session").performClick()
+        compose.onNodeWithText("Tutup sesi “HP 1”?").assertIsDisplayed()
+        compose.onNodeWithTag("confirm_session_action").performClick()
         compose.onNodeWithTag("terminal_session_picker").assertTextContains("HP 2", substring = true)
         compose.onNodeWithContentDescription("Menu terminal").performClick()
         compose.onNodeWithTag("close_terminal_session").performClick()
@@ -518,7 +615,7 @@ class UsabilityTest {
             compose.onNodeWithContentDescription("Muat ulang model").performClick()
             compose.waitUntil(15_000) { compose.onAllNodesWithTag("model_option_test/alpha").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("model_option_test/alpha").performClick()
-            compose.onNodeWithTag("hermes_model_picker").performClick()
+            compose.onNodeWithTag("chat_model_button").performClick()
             compose.waitUntil(15_000) { compose.onAllNodesWithTag("model_option_test/alpha").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("model_option_test/alpha").performClick()
         }

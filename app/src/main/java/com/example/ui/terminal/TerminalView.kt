@@ -47,6 +47,8 @@ class TerminalView(context: Context) : View(context) {
     var ctrl = false
     var alt = false
     var onModifiersUsed: () -> Unit = {}
+    var onTmuxHistory: ((Int) -> Unit)? = null
+    private var skipHistory = false
     var onViewportChanged: (Boolean) -> Unit = {}
     var onFontSizeChanged: (Int) -> Unit = {}
     var onKeyboardRequested: () -> Unit = {}
@@ -144,14 +146,26 @@ class TerminalView(context: Context) : View(context) {
     })
 
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
-        override fun onDown(e: MotionEvent): Boolean { scroller.forceFinished(true); return true }
+        override fun onDown(e: MotionEvent): Boolean { skipHistory = false; scroller.forceFinished(true); return true }
         override fun onSingleTapUp(e: MotionEvent): Boolean { performClick(); onKeyboardRequested(); showKeyboard(); return true }
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
             if (scaleDetector.isInProgress) return true
+            if (onTmuxHistory != null && session?.tmuxTarget != null && topRow == 0 && !hasSelection) {
+                if (!skipHistory && e1 != null) {
+                    val dy = e2.y - e1.y
+                    val line = renderer.fontLineSpacing.coerceAtLeast(1)
+                    if (dy >= 1.5f * line && dy > kotlin.math.abs(e2.x - e1.x)) {
+                        skipHistory = true
+                        onTmuxHistory?.invoke((dy / line).roundToInt().coerceIn(3, 30))
+                    }
+                }
+                return true
+            }
             scrollToPixel(topRow * renderer.fontLineSpacing + pixelOffset + distanceY)
             return true
         }
         override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+            if (onTmuxHistory != null && session?.tmuxTarget != null && topRow == 0) return true
             val history = session?.engine?.let { synchronized(it.lock) { it.emulator.screen.activeTranscriptRows } } ?: 0
             scroller.fling(0, (topRow * renderer.fontLineSpacing + pixelOffset).roundToInt(), 0, -velocityY.toInt(), 0, 0, -history * renderer.fontLineSpacing, 0)
             postInvalidateOnAnimation()
@@ -324,7 +338,7 @@ class TerminalView(context: Context) : View(context) {
     override fun performClick(): Boolean { super.performClick(); return true }
     override fun onTouchEvent(event: MotionEvent): Boolean {
         scaleDetector.onTouchEvent(event)
-        if (event.pointerCount > 1 || scaleDetector.isInProgress) return true
+        if (event.pointerCount > 1 || scaleDetector.isInProgress) { skipHistory = true; return true }
         if (hasSelection) {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {

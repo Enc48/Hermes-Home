@@ -76,7 +76,9 @@ class HermesEndpointPolicyTest {
                 val system = if (native) body.getString("system") else body.getJSONArray("messages").getJSONObject(0).getString("content")
                 assertEquals(focused, system.contains("Server & Web only"))
                 assertEquals(!focused, system.contains("Topic policy: General"))
-                assertEquals(focused, system.contains("lab.example.org"))
+                assertFalse(system.contains("lab.example.org"))
+                assertFalse(system.contains("demo@"))
+                assertEquals(focused, system.contains("SSH target configured locally"))
                 assertTrue(system.contains("only after the user confirms"))
                 assertFalse(system.contains("fixture-key"))
             }
