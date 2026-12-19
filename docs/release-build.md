@@ -1,6 +1,6 @@
 # Building a distribution beta
 
-The release variant is non-debuggable. Code minification and resource shrinking remain disabled after startup regressions in shrunk builds. The application ID remains `com.aistudio.homeserver.thns` so that a consistently signed build can update the installed app. The next beta (1.5.0-beta.3) uses version code 10, following 1.5.0-beta.2's code 9. Keep the version-code marker in `app/src/main/assets/whats-new.md` in sync with `app/build.gradle.kts`. Both the app and the release workflow use that file for the localized release notes.
+The release variant is non-debuggable. Code minification and resource shrinking remain disabled after startup regressions in shrunk builds. The application ID remains `com.aistudio.homeserver.thns` so that a consistently signed build can update the installed app. The next beta (1.5.0-beta.4) uses version code 11, following 1.5.0-beta.3's code 10. Keep the version-code marker in `app/src/main/assets/whats-new.md` in sync with `app/build.gradle.kts`. Both the app and the release workflow use that file for the localized release notes.
 
 ## Local verification
 
