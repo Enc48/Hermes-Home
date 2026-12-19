@@ -1,5 +1,7 @@
 package com.example.ui.hermes
 
+import com.example.R
+import com.example.ui.components.MiniArt
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -146,7 +148,7 @@ internal fun AgentSheet(config: ServerConfig, profile: String, storage: Encrypte
                     Column {
                         Row(Modifier.fillMaxWidth().testTag("agent_server").clickable(enabled = !busy, onClick = onSetup).padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Icon(Icons.Default.Dns, null, tint = colors.primary)
+                            MiniArt(R.drawable.pal_server_mini, size = 28)
                             Column(Modifier.weight(1f)) {
                                 Text(tr("Server SSH", "SSH server"), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                                 Text("${config.sshUser}@${config.sshHost}", fontWeight = FontWeight.SemiBold)
@@ -156,7 +158,7 @@ internal fun AgentSheet(config: ServerConfig, profile: String, storage: Encrypte
                         HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = colors.outlineVariant)
                         Row(Modifier.fillMaxWidth().testTag("agent_port_toggle").clickable(enabled = !busy) { editPort = !editPort }.padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Icon(Icons.Default.Tune, null, tint = colors.primary)
+                            MiniArt(R.drawable.pal_tune, size = 28)
                             Text(tr("Port API", "API port"), Modifier.weight(1f))
                             Text(port, fontWeight = FontWeight.SemiBold)
                             Icon(if (editPort) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null, tint = com.example.ui.components.Lilac)
@@ -216,7 +218,7 @@ internal fun AgentSheet(config: ServerConfig, profile: String, storage: Encrypte
             }
             Row(Modifier.fillMaxWidth().testTag("agent_guide").clickable { help = !help }.padding(vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.HelpOutline, null, tint = colors.primary)
+                MiniArt(R.drawable.pal_book, size = 28)
                 Text(tr("Cara menghubungkan agent", "How to connect an agent"), Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                 Icon(if (help) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null, tint = com.example.ui.components.Lilac)
             }

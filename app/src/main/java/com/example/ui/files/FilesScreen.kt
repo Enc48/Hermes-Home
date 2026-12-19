@@ -37,14 +37,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.AlertDialog
@@ -496,7 +493,7 @@ fun FilesScreen(
                         Icon(Icons.Default.SaveAlt, tr("Download pilihan", "Download selected files"), tint = MaterialTheme.colorScheme.onPrimaryContainer)
                     }
                     IconButton(onClick = { itemsToDelete = selectedItems }, enabled = selectionReady && !uiState.isDeleting) {
-                        Icon(Icons.Default.Delete, tr("Hapus pilihan", "Delete selected items"), tint = TerminalRed)
+                        MiniArt(R.drawable.pal_trash, tr("Hapus pilihan", "Delete selected items"), size = 28)
                     }
                 }
                 if (includesFolder) {
@@ -1195,34 +1192,34 @@ internal fun FileItemCard(
                 HorizontalDivider(Modifier.padding(horizontal = 14.dp))
                 if (item.isDirectory) DropdownMenuItem(
                     text = { Text(tr("Buka folder", "Open folder"), color = TextPrimary) },
-                    leadingIcon = { Icon(Icons.Default.FolderOpen, null, tint = BurntOrange) },
+                    leadingIcon = { MiniArt(R.drawable.pal_folder_mini, size = 26) },
                     onClick = { menuExpanded = false; onOpen() }
                 ) else DropdownMenuItem(
                     text = { Text(tr("Download ke HP", "Download to device"), color = TextPrimary) },
-                    leadingIcon = { Icon(Icons.Default.SaveAlt, null, tint = TerminalCyan) },
+                    leadingIcon = { MiniArt(R.drawable.pal_pocket, size = 26) },
                     onClick = { menuExpanded = false; onDownload() }
                 )
                 DropdownMenuItem(
                     text = { Text(tr("Informasi file", "File information"), color = TextPrimary) },
-                    leadingIcon = { Icon(Icons.Default.Info, null, tint = Mint) },
+                    leadingIcon = { MiniArt(R.drawable.pal_info, size = 26) },
                     onClick = { menuExpanded = false; onInfo() }
                 )
                 if (onWorkspace != null && item.isDirectory && com.example.data.agent.validWorkspace(item.path)) DropdownMenuItem(
                     text = { Text(tr("Jadikan folder kerja", "Set working folder"), color = TextPrimary) },
-                    leadingIcon = { Icon(Icons.Default.FolderOpen, null, tint = MaterialTheme.colorScheme.primary) },
+                    leadingIcon = { MiniArt(R.drawable.pal_house, size = 26) },
                     modifier = Modifier.testTag("file_workspace"),
                     onClick = { menuExpanded = false; onWorkspace(item) }
                 )
                 if (onAsk != null) DropdownMenuItem(
                     text = { Text(tr("Tanya AI", "Ask AI"), color = TextPrimary) },
-                    leadingIcon = { CompanionArt(Pal.Hermes, Modifier.size(28.dp)) },
+                    leadingIcon = { MiniArt(R.drawable.pal_headset, size = 26) },
                     modifier = Modifier.testTag("file_ask_ai"),
                     onClick = { menuExpanded = false; onAsk(item) }
                 )
                 DropdownMenuItem(
                     text = { Text(tr("Ganti nama", "Rename"), color = TextPrimary) },
                     leadingIcon = {
-                        Icon(Icons.Default.DriveFileRenameOutline, contentDescription = null, tint = Gold)
+                        MiniArt(R.drawable.pal_pencil, size = 26)
                     },
                     onClick = {
                         menuExpanded = false
@@ -1233,7 +1230,7 @@ internal fun FileItemCard(
                 DropdownMenuItem(
                     text = { Text(tr("Hapus", "Delete"), color = colors.error) },
                     leadingIcon = {
-                        Icon(Icons.Default.Delete, contentDescription = null, tint = colors.error)
+                        MiniArt(R.drawable.pal_trash, size = 26)
                     },
                     onClick = {
                         menuExpanded = false

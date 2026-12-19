@@ -224,7 +224,7 @@ internal fun SnippetTray(snippets: List<CustomSnippet>, onReview: (CustomSnippet
                 CommandRow(snippet, onReview) {
                     if (!snippet.isDefault) {
                         IconButton({ onEdit(snippet) }) { Icon(Icons.Default.Edit, tr("Ubah", "Edit") + " ${snippet.name}", tint = ShellMuted) }
-                        IconButton({ onDelete(snippet) }) { Icon(Icons.Default.Delete, tr("Hapus", "Delete") + " ${snippet.name}", tint = ShellMuted) }
+                        IconButton({ onDelete(snippet) }) { MiniArt(R.drawable.pal_trash, tr("Hapus", "Delete") + " ${snippet.name}", size = 24) }
                     } else Icon(Icons.Default.ChevronRight, null, Modifier.size(20.dp), tint = ShellMuted)
                 }
             }

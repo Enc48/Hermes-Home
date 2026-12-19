@@ -1,5 +1,6 @@
 package com.example.ui.hermes
 
+import com.example.R
 import com.example.ui.components.*
 import androidx.compose.runtime.*
 import androidx.compose.foundation.*
@@ -44,7 +45,7 @@ internal fun ChatWelcome(configured: Boolean, focused: Boolean, onSetup: () -> U
             val label = tr("Sambungkan Hermes Agent", "Connect Hermes Agent")
             if (configured) OutlinedButton(onAgent, action) { Text(label) }
             else Button(onAgent, action) {
-                Icon(Icons.Default.Dns, null, Modifier.size(20.dp), tint = com.example.ui.components.Mint)
+                MiniArt(R.drawable.pal_server_mini, size = 24)
                 Spacer(Modifier.width(8.dp))
                 Text(label)
             }
@@ -87,7 +88,7 @@ internal fun ChatComposer(text: String, onChange: (String) -> Unit, preferences:
     modelName: String, effort: String?, onPick: (Boolean) -> Unit, loading: Boolean, reply: ChatMessage?, cancelReply: () -> Unit, jump: (String) -> Unit, agentMode: Boolean = false,
     onServerFile: (() -> Unit)? = null, uploading: Boolean = false, controlAllowed: Boolean = false,
     onStop: (() -> Unit)? = null, remoteStop: Boolean = false, onQueue: (() -> Unit)? = null,
-    queueAvailable: Boolean = false, allowPdf: Boolean = false) {
+    queueAvailable: Boolean = false, allowPdf: Boolean = false, allowPhoto: Boolean = true) {
     val upload = uploads.firstOrNull()
     val colors = MaterialTheme.colorScheme
     val enabled = controlAllowed || (!busy && (text.isNotBlank() || upload != null)) || onQueue != null
@@ -140,7 +141,7 @@ internal fun ChatComposer(text: String, onChange: (String) -> Unit, preferences:
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             AddToChat(!busy || (queueAvailable && !loading), menuOpen, onCommands, onPick,
-                uploads.size < MAX_UPLOADS, uploads.isEmpty() && !busy, onServerFile.takeUnless { busy }, allowPdf)
+                uploads.size < MAX_UPLOADS, uploads.isEmpty() && !busy, onServerFile.takeUnless { busy }, allowPdf, allowPhoto)
             val modelAction = tr("Pilih model", "Choose model")
             Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
                 .clickable(enabled = !busy, onClickLabel = modelAction, onClick = onModel)

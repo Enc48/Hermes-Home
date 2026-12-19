@@ -1,6 +1,7 @@
 package com.example.ui.terminal
 
 import com.example.ui.components.*
+import com.example.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -40,13 +41,8 @@ internal val ShellInk = Color(TerminalEngine.FOREGROUND)
 internal val ShellMuted = Color(0xFFA8B5CC)
 internal val ShellAccent = Color(TerminalEngine.ACCENT)
 internal val ShellSelected = DarkColorScheme.primaryContainer
-internal val ShellTheme = darkColorScheme(
-    primary = ShellAccent, onPrimary = ShellCanvas, primaryContainer = ShellSelected, onPrimaryContainer = ShellAccent,
-    secondaryContainer = ShellSelected, onSecondaryContainer = ShellAccent,
-    surface = ShellPanel, onSurface = ShellInk, onSurfaceVariant = ShellMuted,
-    surfaceContainer = ShellPanel, surfaceContainerLow = ShellPanel, surfaceContainerHigh = ShellKey,
-    surfaceContainerHighest = ShellKey, outlineVariant = ShellKey, surfaceTint = Color.Transparent
-)
+// App chrome shares the main dark scheme; the terminal canvas and keys keep their own palette.
+internal val ShellTheme = DarkColorScheme
 
 @Composable
 private fun HostRow(icon: ImageVector, name: String, detail: String, tag: String, primary: Boolean = false,
@@ -58,6 +54,7 @@ private fun HostRow(icon: ImageVector, name: String, detail: String, tag: String
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (mascot != null) CompanionArt(mascot, Modifier.size(48.dp), greet = primary || tag == "connect_ssh_button")
         else if (icon == Icons.Default.Terminal) CompanionArt(Pal.Terminal, Modifier.size(if (resume) 72.dp else 52.dp))
+        else if (icon == Icons.Default.Add) MiniArt(R.drawable.pal_plus, size = 40)
         else Box(Modifier.size(40.dp).background(colors.primaryContainer, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = colors.primary, modifier = Modifier.size(22.dp))
         }
@@ -74,7 +71,7 @@ private fun HostRow(icon: ImageVector, name: String, detail: String, tag: String
                     trailingIcon = { Icon(Icons.Default.ChevronRight, null) }, onClick = { open = false; onClick() })
                 HorizontalDivider(Modifier.padding(horizontal = 12.dp))
                 if (onTmux != null) DropdownMenuItem(modifier = Modifier.testTag("host_manage_tmux"),
-                    text = { Text(tr("Kelola tmux", "Manage tmux")) }, leadingIcon = { Icon(Icons.Default.Terminal, null, tint = Mint) },
+                    text = { Text(tr("Kelola tmux", "Manage tmux")) }, leadingIcon = { MiniArt(R.drawable.pal_terminal, size = 42) },
                     onClick = { open = false; onTmux() })
                 if (onFiles != null) DropdownMenuItem(modifier = Modifier.testTag("host_open_sftp"), text = { Text(tr("Buka SFTP", "Open SFTP")) }, leadingIcon = { CompanionArt(Pal.MiniFolder, Modifier.size(42.dp)) },
                     trailingIcon = { Icon(Icons.Default.ChevronRight, null) }, onClick = { open = false; onFiles() })
@@ -109,20 +106,22 @@ internal fun HostLibrary(profiles: List<ConnectionProfile>, config: ServerConfig
             Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(if (creating) onDismiss else onSettings) {
                     if (creating) Icon(Icons.Default.Close, tr("Batal", "Cancel"), tint = MaterialTheme.colorScheme.onSurface)
-                    else Icon(Icons.Default.Tune, tr("Pengaturan terminal", "Terminal settings"), tint = Lilac)
+                    else MiniArt(R.drawable.pal_tune, tr("Pengaturan terminal", "Terminal settings"))
                 }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Text(if (creating) tr("Koneksi baru", "New connection") else "Terminal", color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 }
                 if (hosts.size > 1 && canAdd) IconButton({ alphabetical = !alphabetical }, modifier = Modifier.semantics { selected = alphabetical }) {
-                    Icon(Icons.Default.SortByAlpha, tr("Urutkan A–Z", "Sort A–Z"), tint = if (alphabetical) MaterialTheme.colorScheme.primary else Mint)
+                    Box(Modifier.size(40.dp).background(if (alphabetical) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                        MiniArt(R.drawable.pal_sort, tr("Urutkan A–Z", "Sort A–Z"))
+                    }
                 } else Spacer(Modifier.size(48.dp))
             }
             LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 if (hosts.isNotEmpty() && canAdd) item {
                     TextField(query, { query = it }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp).testTag("host_search"),
-                        shape = RoundedCornerShape(28.dp), leadingIcon = { Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.primary) },
+                        shape = RoundedCornerShape(28.dp), leadingIcon = { MiniArt(R.drawable.pal_search) },
                         placeholder = { Text(tr("Cari host atau user@alamat", "Search hosts or user@address"), fontSize = 14.sp) },
                         trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Default.Close, tr("Kosongkan", "Clear")) } },
                         colors = TextFieldDefaults.colors(focusedContainerColor = MaterialTheme.colorScheme.surface, unfocusedContainerColor = MaterialTheme.colorScheme.surface,

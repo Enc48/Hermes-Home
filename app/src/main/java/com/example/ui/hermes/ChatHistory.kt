@@ -147,7 +147,7 @@ private fun HistoryRow(entry: HistoryEntry, active: Boolean, onSelect: () -> Uni
                 Icon(Icons.Default.MoreHoriz, tr("Opsi ${entry.title}", "Options for ${entry.title}"), tint = com.example.ui.components.Lilac)
             }
             if (menu) AppMenu(true, { menu = false }) {
-                DropdownMenuItem(text = { Text(tr("Buka obrolan", "Open chat")) }, leadingIcon = { Icon(Icons.Default.Forum, null, tint = com.example.ui.components.Mint) },
+                DropdownMenuItem(text = { Text(tr("Buka obrolan", "Open chat")) }, leadingIcon = { MiniArt(R.drawable.pal_headset, size = 26) },
                     onClick = { menu = false; onSelect() })
                 HorizontalDivider()
                 // Keep confirmation next to its conversation, even when multiple titles are similar.

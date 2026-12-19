@@ -26,7 +26,7 @@ import com.example.data.hermes.ChatMessage
 import com.example.ui.i18n.tr
 
 @Composable
-internal fun AddToChat(enabled: Boolean, menuOpen: Boolean, onCommands: () -> Unit, onPick: (Boolean) -> Unit, canAdd: Boolean = true, canCommand: Boolean = true, onServerFile: (() -> Unit)? = null, allowPdf: Boolean = false) {
+internal fun AddToChat(enabled: Boolean, menuOpen: Boolean, onCommands: () -> Unit, onPick: (Boolean) -> Unit, canAdd: Boolean = true, canCommand: Boolean = true, onServerFile: (() -> Unit)? = null, allowPdf: Boolean = false, allowPhoto: Boolean = true) {
     var open by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     Box {
@@ -38,7 +38,7 @@ internal fun AddToChat(enabled: Boolean, menuOpen: Boolean, onCommands: () -> Un
         }
         AppMenu(open && enabled, { open = false }) {
             Row(Modifier.width(272.dp).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ArtChoice(Pal.Photo, tr("Foto", "Photo"), Modifier.testTag("chat_add_photo")) { open = false; onPick(true) }
+                if (allowPhoto) ArtChoice(Pal.Photo, tr("Foto", "Photo"), Modifier.testTag("chat_add_photo")) { open = false; onPick(true) }
                 ArtChoice(Pal.Doc, if (allowPdf) tr("File", "Files") else tr("File teks", "Text file"), Modifier.testTag("chat_add_document")) { open = false; onPick(false) }
             }
             if (allowPdf) Text(tr("PDF, Markdown, CSV, JSON & teks", "PDF, Markdown, CSV, JSON & text"),
@@ -49,10 +49,10 @@ internal fun AddToChat(enabled: Boolean, menuOpen: Boolean, onCommands: () -> Un
                     Text(tr("File apa saja", "Any file"), fontWeight = FontWeight.SemiBold)
                     Text(tr("PDF, ZIP, video · SFTP hingga 50 MB", "PDF, ZIP, video · SFTP up to 50 MB"), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
-            }, leadingIcon = { Icon(Icons.Default.CloudUpload, null, tint = colors.primary) },
+            }, leadingIcon = { MiniArt(R.drawable.pal_cloud, size = 26) },
                 modifier = Modifier.testTag("chat_add_any"), onClick = { open = false; onServerFile() })
             if (canCommand) HorizontalDivider(Modifier.padding(horizontal = 12.dp))
-            if (canCommand) DropdownMenuItem(text = { Text(tr("Perintah chat", "Chat commands")) }, leadingIcon = { Icon(Icons.Default.Terminal, null, tint = Mint) },
+            if (canCommand) DropdownMenuItem(text = { Text(tr("Perintah chat", "Chat commands")) }, leadingIcon = { MiniArt(R.drawable.pal_prompt, size = 26) },
                 modifier = Modifier.testTag("chat_show_commands"), onClick = { open = false; onCommands() })
         }
     }

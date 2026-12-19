@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,15 +21,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.i18n.tr
 import com.example.data.model.LlmProvider
+import com.example.R
 
 @Composable
 internal fun HermesChatHeader(sessionId: String, title: String, model: String, provider: LlmProvider, enabled: Boolean, focused: Boolean, canStartNew: Boolean, onMode: (Boolean) -> Unit,
     onModel: () -> Unit, onNew: () -> Unit, onHistory: () -> Unit, onClear: () -> Unit,
     onSettings: () -> Unit, onProvider: () -> Unit, onAgents: (() -> Unit)? = null, agentName: String? = null, activity: String? = null,
-    onQuickAgent: (() -> Unit)? = onAgents, onClaw: (() -> Unit)? = null) {
+    onQuickAgent: (() -> Unit)? = onAgents, onClaw: (() -> Unit)? = null, customName: String = "") {
     val colors = MaterialTheme.colorScheme
     val providerName = when (provider) {
-        LlmProvider.CUSTOM -> tr("Kustom", "Custom")
+        LlmProvider.CUSTOM -> customName.ifBlank { tr("Kustom", "Custom") }
         LlmProvider.GOOGLE -> "Gemini"
         LlmProvider.CLAUDE -> "Claude"
         else -> provider.label
@@ -70,16 +70,16 @@ internal fun HermesChatHeader(sessionId: String, title: String, model: String, p
                 if (onAgents != null) {
                     HorizontalDivider()
                     DropdownMenuItem(text = { Text(tr("Kelola agent SSH", "Manage SSH agents")) },
-                        leadingIcon = { Icon(Icons.Default.ManageAccounts, null, tint = Mint) },
+                        leadingIcon = { MiniArt(R.drawable.pal_keys) },
                         modifier = Modifier.testTag("chat_agents"), onClick = { switching = false; onAgents() })
                 }
             }
         }
         IconButton(onHistory, Modifier.testTag("chat_history_button"), enabled = enabled, colors = actions) {
-            Icon(Icons.Outlined.Forum, tr("Riwayat obrolan", "Chat history"), tint = Lilac)
+            MiniArt(R.drawable.pal_history, tr("Riwayat obrolan", "Chat history"))
         }
         IconButton(onNew, Modifier.testTag("new_chat_button"), enabled = canStartNew, colors = actions) {
-            Icon(Icons.Default.AddCircle, tr("Obrolan baru", "New chat"), tint = Mint)
+            MiniArt(R.drawable.pal_plus, tr("Obrolan baru", "New chat"))
         }
         Box {
             IconButton({ menu = true }, Modifier.testTag("chat_more"), enabled = enabled, colors = actions) {
@@ -97,13 +97,13 @@ internal fun HermesChatHeader(sessionId: String, title: String, model: String, p
                 }
                 HorizontalDivider()
                 DropdownMenuItem(text = { Text(tr("Setelan chat", "Chat settings")) },
-                    leadingIcon = { Icon(Icons.Default.Tune, null, tint = Lilac) }, onClick = { menu = false; onSettings() })
+                    leadingIcon = { MiniArt(R.drawable.pal_tune) }, onClick = { menu = false; onSettings() })
                 if (agentName != "OpenClaw") DropdownMenuItem(text = { Text(chooseModel) },
-                    modifier = Modifier.testTag("hermes_model_picker"), leadingIcon = { Icon(Icons.Default.ViewInAr, null, tint = Gold) },
+                    modifier = Modifier.testTag("hermes_model_picker"), leadingIcon = { MiniArt(R.drawable.pal_container) },
                     onClick = { menu = false; onModel() })
                 HorizontalDivider()
                 DropdownMenuItem(text = { Text(tr("Bersihkan obrolan", "Clear chat"), color = colors.error) },
-                    leadingIcon = { Icon(Icons.Default.DeleteSweep, null, tint = colors.error) },
+                    leadingIcon = { MiniArt(R.drawable.pal_pocket) },
                     modifier = Modifier.testTag("clear_chat_button"), onClick = { menu = false; onClear() })
             }
         }
