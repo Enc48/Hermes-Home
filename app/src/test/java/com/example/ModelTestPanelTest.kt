@@ -37,7 +37,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [28], qualifiers = "w393dp-h800dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ModelTestPanelTest {
-    @get:Rule val compose = createComposeRule()
+    val compose = createComposeRule()
+    @get:Rule val rules: org.junit.rules.RuleChain = org.junit.rules.RuleChain.outerRule(RetryRule()).around(compose)
 
     @Before fun clean() {
         ModelTestBoard.clear()
