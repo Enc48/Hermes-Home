@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/knxxy205/Hermes-Home/releases/download/v1.5.0-beta.2/Hermes-Home-v1.5.0-beta.2.apk"><img src="image/v1.4/download.png" width="188" alt="Download beta APK" /></a><br />
-  <sub><a href="https://github.com/knxxy205/Hermes-Home/releases/tag/v1.5.0-beta.2">v1.5.0-beta.2 · Release notes and SHA-256</a>　·　Android 7.0+　·　<a href="LICENSE">GPL-3.0-only</a></sub>
+  <a href="https://github.com/knxxy205/Hermes-Home/releases/download/v1.5.0-beta.4/Hermes-Home-v1.5.0-beta.4.apk"><img src="image/v1.4/download.png" width="188" alt="Download beta APK" /></a><br />
+  <sub><a href="https://github.com/knxxy205/Hermes-Home/releases/tag/v1.5.0-beta.4">v1.5.0-beta.4 · Release notes and SHA-256</a>　·　Android 7.0+　·　<a href="LICENSE">GPL-3.0-only</a></sub>
 </p>
 
 <p align="center">
@@ -57,7 +57,7 @@ Pick one of **nine mascots** for each server. Spot **17 file and folder types** 
 
 ## Quick start
 
-Install the signed APK from [GitHub Releases](https://github.com/knxxy205/Hermes-Home/releases/tag/v1.5.0-beta.2) and unlock the app. Pick the part you want to use first:
+Install the signed APK from [GitHub Releases](https://github.com/knxxy205/Hermes-Home/releases/tag/v1.5.0-beta.4) and unlock the app. Pick the part you want to use first:
 
 - **Try it offline.** Choose **Device terminal** (*Terminal HP*) in **Terminal**. If a session is already open, tap **+** first. Run `pwd` to see your local working directory. This is Android’s `/system/bin/sh`, without root or a bundled package manager. It runs with the app’s permissions, so only enter commands you trust.
 - **Connect a server.** Go to **Settings → Server profiles → SSH connection**. Save your host, port, username and password. Connect from Terminal and verify the host-key fingerprint against a trusted source. Home uses the active SSH session. Files requires SFTP.
@@ -77,13 +77,21 @@ Open a text file in **Files → Ask Hermes**. Check the draft and destination, r
 
 **Providers:** ChatGPT (sign in with your account), Gemini, Claude, OpenRouter, 9router and custom OpenAI-compatible endpoints. [Model selection and chat commands →](docs/user-guide.md#providers-and-models)
 
-## Changes prepared for v1.5.0-beta.4
+## New in v1.5.0-beta.4
 
 - **ChatGPT account sign-in.** Log in through the browser instead of pasting an API key. The app catches the redirect on the phone, or you can paste the callback URL. Codex models such as gpt-6-luna and gpt-6-sol work for chat.
 - **Model test.** Send one short message to a model, compare response times across providers, test every listed model after a single confirmation, then tap **Use this model** on one that passed. Every test uses provider quota.
 - **Docker control.** Open a container from Home to read its details and logs, then start, stop or restart it after confirming the exact command.
 - **Several custom servers and 9Router.** Keep named OpenAI-compatible servers side by side, and use 9Router as its own provider.
 - Real provider logos in pickers, more consistent icons, and a smaller APK.
+
+<p align="center">
+  <img src="image/v1.5/preview-chatgpt-sign-in.png" width="30%" alt="Provider and model settings with the ChatGPT · Codex account card and a Sign in with ChatGPT button" />
+  &nbsp;
+  <img src="image/v1.5/preview-docker.png" width="30%" alt="Docker panel on Home with search, status filters and sample containers" />
+</p>
+
+<sub>Captured from the Android UI with sample data. Screens are shown in Indonesian.</sub>
 
 ## New in v1.5.0-beta.3
 

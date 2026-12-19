@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/knxxy205/Hermes-Home/releases/download/v1.5.0-beta.2/Hermes-Home-v1.5.0-beta.2.apk"><img src="image/v1.4/download.png" width="188" alt="Unduh APK beta" /></a><br />
-  <sub><a href="https://github.com/knxxy205/Hermes-Home/releases/tag/v1.5.0-beta.2">v1.5.0-beta.2 · Catatan rilis dan SHA-256</a>　·　Android 7.0+　·　<a href="LICENSE">GPL-3.0-only</a></sub>
+  <a href="https://github.com/knxxy205/Hermes-Home/releases/download/v1.5.0-beta.4/Hermes-Home-v1.5.0-beta.4.apk"><img src="image/v1.4/download.png" width="188" alt="Unduh APK beta" /></a><br />
+  <sub><a href="https://github.com/knxxy205/Hermes-Home/releases/tag/v1.5.0-beta.4">v1.5.0-beta.4 · Catatan rilis dan SHA-256</a>　·　Android 7.0+　·　<a href="LICENSE">GPL-3.0-only</a></sub>
 </p>
 
 <p align="center">
@@ -57,7 +57,7 @@ Pilih satu dari **sembilan maskot** untuk tiap profil server. Di Berkas, kamu bi
 
 ## Mulai pakai
 
-Pasang APK resmi dari [rilis terbaru](https://github.com/knxxy205/Hermes-Home/releases/tag/v1.5.0-beta.2), lalu buka kunci aplikasi. Kamu bisa mulai dari salah satu cara ini.
+Pasang APK resmi dari [rilis terbaru](https://github.com/knxxy205/Hermes-Home/releases/tag/v1.5.0-beta.4), lalu buka kunci aplikasi. Kamu bisa mulai dari salah satu cara ini.
 
 ### Coba tanpa server
 
@@ -81,13 +81,21 @@ Contoh: buka `compose.yaml` di **Berkas**, pilih **Tanya Hermes**, lalu periksa 
 
 Tombol **+** di chat menerima foto hingga **25 MB** per gambar atau file teks UTF-8 hingga **512 KB**, termasuk `.md` dan `.txt`. Gunakan model yang mendukung gambar untuk foto. Perintah dari chat perlu konfirmasi sebelum dijalankan di server. Untuk Terminal HP, perintah masuk ke editor agar bisa diperiksa dulu.
 
-## Perubahan yang disiapkan untuk v1.5.0-beta.4
+## Yang baru di v1.5.0-beta.4
 
 - **Masuk dengan akun ChatGPT.** Login lewat browser tanpa menempel API key. App menangkap redirect di HP, atau kamu bisa menempel URL callback. Model Codex seperti gpt-6-luna dan gpt-6-sol bisa dipakai untuk chat.
 - **Tes model.** Kirim satu pesan pendek ke model, bandingkan waktu respons antar provider, tes semua model yang tampil setelah satu konfirmasi, lalu ketuk **Pakai model ini** pada yang lolos. Setiap tes memakai kuota provider.
 - **Kontrol Docker.** Buka container dari Beranda untuk melihat detail dan lognya, lalu mulai, hentikan, atau ulang setelah mengonfirmasi perintah persisnya.
 - **Beberapa server kustom dan 9Router.** Simpan server kompatibel OpenAI dengan nama sendiri, dan pakai 9Router sebagai provider tersendiri.
 - Logo provider asli di pilihan, ikon yang lebih konsisten, dan APK yang lebih kecil.
+
+<p align="center">
+  <img src="image/v1.5/preview-chatgpt-sign-in.png" width="30%" alt="Setelan provider dan model dengan kartu akun ChatGPT · Codex dan tombol Login dengan ChatGPT" />
+  &nbsp;
+  <img src="image/v1.5/preview-docker.png" width="30%" alt="Panel Docker di Beranda dengan pencarian, filter status, dan container contoh" />
+</p>
+
+<sub>Diambil dari tampilan aplikasi Android dengan data contoh.</sub>
 
 ## Yang baru di v1.5.0-beta.3
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.5.0-beta.4 (unreleased)
+## 1.5.0-beta.4
 
 - Sign in with a ChatGPT account through the browser. A loopback callback finishes the login automatically, and the callback URL can be pasted if Android paused the app. Chat with Codex models, including Responses Lite models such as gpt-6-luna, without an API key.
 - Merge the OpenAI API-key entry into ChatGPT in provider pickers. Profiles that already use it keep working.
