@@ -21,7 +21,7 @@ import com.example.ui.components.Pal
 import com.example.ui.i18n.tr
 
 internal fun providerRecipient(config: ServerConfig): String {
-    val provider = LlmProvider.fromId(config.hermesProvider).label
+    val provider = config.providerLabel()
     val host = runCatching { java.net.URI(config.hermesBaseUrl).let { uri ->
         uri.host?.let { if (uri.port == -1) it else "$it:${uri.port}" }
     } }.getOrNull()

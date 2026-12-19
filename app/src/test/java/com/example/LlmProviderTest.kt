@@ -2,6 +2,7 @@ package com.example
 
 import com.example.data.hermes.HermesApiClient
 import com.example.data.model.LlmProvider
+import com.example.data.model.nineRouterDefaultUrl
 import com.example.data.model.ServerConfig
 import com.example.data.security.decodeProviders
 import com.example.data.security.encodeProviders
@@ -33,6 +34,42 @@ class LlmProviderTest {
         assertEquals(custom.hermesApiKey, restored.hermesApiKey)
         assertEquals(custom.hermesModel, restored.hermesModel)
         assertEquals(restored.llmProviders, decodeProviders(encodeProviders(restored.llmProviders).toString()))
+    }
+
+    @Test fun nineRouterKeepsIndependentSettingsAndSupportsOptionalApiKeys() = runBlocking {
+        MockWebServer().use { server ->
+            val custom = ServerConfig(hermesBaseUrl = "https://example.invalid/custom/v1", hermesApiKey = "custom-fixture", hermesModel = "custom-model")
+            val blank = custom.selectProvider(LlmProvider.NINE_ROUTER)
+            assertEquals("9router", blank.hermesProvider)
+            assertEquals("http://100.100.100.100:20128/v1", blank.hermesBaseUrl)
+            assertEquals("http://192.0.2.7:20128/v1", custom.copy(sshHost = "192.0.2.7").selectProvider(LlmProvider.NINE_ROUTER).hermesBaseUrl)
+            assertEquals("http://[2001:db8::1]:20128/v1", nineRouterDefaultUrl("2001:db8::1"))
+            assertEquals("", blank.hermesApiKey)
+            assertFalse(blank.isHermesConfigured)
+            val router = blank.copy(hermesBaseUrl = server.url("/v1").toString(), hermesModel = "router-model")
+            assertTrue(router.isHermesConfigured)
+            assertEquals("9Router", router.providerLabel())
+            assertTrue(com.example.data.hermes.supportsPdf(router.hermesProvider))
+            assertTrue(com.example.data.hermes.supportsReasoningEffort(router.hermesProvider, "openai/gpt-6"))
+            server.enqueue(MockResponse().setBody("""{"data":[{"id":"router-model"}]}"""))
+            val api = HermesApiClient()
+            assertEquals(listOf("router-model"), api.fetchAvailableModels(router).getOrThrow())
+            server.takeRequest().let {
+                assertEquals("/v1/models", it.path)
+                assertNull(it.getHeader("Authorization"))
+            }
+            server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"content":"OK"}}]}"""))
+            assertEquals("OK", api.sendMessage("Hello", emptyList(), router.copy(hermesApiKey = "router-fixture")).getOrThrow())
+            server.takeRequest().let {
+                assertEquals("/v1/chat/completions", it.path)
+                assertEquals("Bearer router-fixture", it.getHeader("Authorization"))
+            }
+            val restored = router.selectProvider(LlmProvider.CUSTOM)
+            assertEquals(custom.hermesBaseUrl, restored.hermesBaseUrl)
+            assertEquals(custom.hermesApiKey, restored.hermesApiKey)
+            assertEquals("router-model", restored.selectProvider(LlmProvider.NINE_ROUTER).hermesModel)
+            assertEquals(restored.llmProviders, decodeProviders(encodeProviders(restored.llmProviders).toString()))
+        }
     }
 
     @Test fun providerPathsAndBearerHeadersReachModelsAndChatWithoutExtraV1() = runBlocking {

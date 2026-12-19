@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.LlmProvider
+import com.example.data.model.isCustomProvider
 import com.example.ui.i18n.tr
 import com.example.ui.theme.TerminalGreen
 
@@ -80,9 +81,9 @@ internal fun ProfileMenu(canDelete: Boolean, onClear: () -> Unit, onDelete: () -
         }
         AppMenu(expanded, { expanded = false }) {
             DropdownMenuItem({ Text(tr("Kosongkan isian koneksi", "Clear connection fields")) },
-                { expanded = false; onClear() }, Modifier.testTag("clear_profile_fields"), leadingIcon = { Icon(Icons.Default.VpnKey, null, tint = Gold) })
+                { expanded = false; onClear() }, Modifier.testTag("clear_profile_fields"), leadingIcon = { MiniArt(R.drawable.pal_keys, size = 26) })
             if (canDelete) DropdownMenuItem({ Text(tr("Hapus profil aktif", "Delete active profile"), color = MaterialTheme.colorScheme.error) },
-                { expanded = false; onDelete() }, Modifier.testTag("delete_profile"), leadingIcon = { Icon(Icons.Default.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) })
+                { expanded = false; onDelete() }, Modifier.testTag("delete_profile"), leadingIcon = { MiniArt(R.drawable.pal_trash, size = 26) })
         }
     }
 }
@@ -131,7 +132,8 @@ internal fun AddressFields(host: String, port: String, user: String, onHost: (St
 }
 
 @Composable
-internal fun TestConnection(ai: Boolean, busy: Boolean, result: Pair<Boolean, String>?, onTest: () -> Unit) {
+internal fun TestConnection(ai: Boolean, busy: Boolean, result: Pair<Boolean, String>?, onTest: () -> Unit,
+    accountSession: Boolean = false) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically) {
@@ -156,7 +158,9 @@ internal fun TestConnection(ai: Boolean, busy: Boolean, result: Pair<Boolean, St
                 else -> tr("Cek koneksi SSH", "Test SSH connection")
             }, fontWeight = FontWeight.SemiBold)
         }
-        if (ai) Text(tr("Tes mengirim satu pesan dan memakai kuota API.", "Testing sends one message and uses API quota."),
+        if (ai) Text(if (accountSession) tr("Tes mengirim satu pesan dan memakai batas pemakaian Codex akun ChatGPT.",
+            "Testing sends one message and uses your ChatGPT account's Codex allowance.")
+            else tr("Tes mengirim satu pesan dan memakai kuota API.", "Testing sends one message and uses API quota."),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
         if (!busy && result != null) {
             val (success, message) = result
@@ -168,7 +172,7 @@ internal fun TestConnection(ai: Boolean, busy: Boolean, result: Pair<Boolean, St
 }
 
 @Composable
-internal fun ProviderFields(state: SettingsUiState, viewModel: SettingsViewModel, chooseModel: () -> Unit) {
+internal fun ProviderFields(state: SettingsUiState, viewModel: SettingsViewModel, testModels: (() -> Unit)? = null, chooseModel: () -> Unit) {
     DisposableEffect(viewModel) { onDispose { viewModel.hideHermesKey() } }
     LaunchedEffect(state.hermesKeyVisible) {
         if (state.hermesKeyVisible) {
@@ -176,23 +180,55 @@ internal fun ProviderFields(state: SettingsUiState, viewModel: SettingsViewModel
             viewModel.hideHermesKey()
         }
     }
+    // A 9Router profile saved before the default existed has no address. Offer the usual one once.
+    LaunchedEffect(state.hermesProvider, state.hermesUrl.isBlank()) {
+        if (state.hermesProvider == LlmProvider.NINE_ROUTER.id && state.hermesUrl.isBlank()) {
+            viewModel.updateHermesUrl(com.example.data.model.nineRouterDefaultUrl(state.host))
+        }
+    }
     SettingsGroup {
-        LlmProviderPicker(state.hermesProvider, viewModel::selectProvider)
+        LlmProviderPicker(state.hermesProvider, state.buildServerConfig(), viewModel::selectProviderId, viewModel::addCustomServer)
         SettingsDivider(false)
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            FormField(state.hermesUrl, viewModel::updateHermesUrl, "Base URL API", Modifier.testTag("settings_hermes_url_input"),
-                type = KeyboardType.Uri, readOnly = state.hermesProvider != "custom")
-            SecretField(state.hermesKey, viewModel::updateHermesKey, if (LlmProvider.fromId(state.hermesProvider).requiresKey) "API key"
-                else tr("API key (opsional)", "API key (optional)"), state.hermesKeyVisible, viewModel::toggleHermesKeyVisibility,
-                "settings_hermes_key_input", if (state.hermesKeyVisible) tr("Sembunyikan API key", "Hide API key") else tr("Tampilkan API key", "Show API key"))
+            if (isCustomProvider(state.hermesProvider) && state.hermesProvider != LlmProvider.NINE_ROUTER.id) {
+                FormField(state.llmProviders[state.hermesProvider]?.name.orEmpty(), viewModel::renameCustomServer,
+                    tr("Nama server", "Server name"), Modifier.testTag("settings_custom_name_input"))
+            }
+            if (state.hermesProvider == LlmProvider.CHATGPT.id) {
+                ChatGptSignInPanel(state, viewModel)
+            } else {
+                FormField(state.hermesUrl, viewModel::updateHermesUrl, "Base URL API", Modifier.testTag("settings_hermes_url_input"),
+                    type = KeyboardType.Uri, readOnly = !isCustomProvider(state.hermesProvider))
+                SecretField(state.hermesKey, viewModel::updateHermesKey, if (LlmProvider.fromId(state.hermesProvider).requiresKey) "API key"
+                    else tr("API key (opsional)", "API key (optional)"), state.hermesKeyVisible, viewModel::toggleHermesKeyVisibility,
+                    "settings_hermes_key_input", if (state.hermesKeyVisible) tr("Sembunyikan API key", "Hide API key") else tr("Tampilkan API key", "Show API key"))
+            }
+            if (state.hermesProvider.startsWith("custom_")) {
+                var confirmRemove by remember { mutableStateOf(false) }
+                TextButton(onClick = { confirmRemove = true }, modifier = Modifier.testTag("remove_custom_server")) {
+                    Text(tr("Hapus server ini", "Remove this server"), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                }
+                if (confirmRemove) AlertDialog(onDismissRequest = { confirmRemove = false },
+                    title = { Text(tr("Hapus server ini?", "Remove this server?")) },
+                    text = { Text(tr("URL, API key, dan model server ini dihapus dari profil. Server kustom lain tidak berubah.",
+                        "This server's URL, API key and model are removed from the profile. Other custom servers are not changed.")) },
+                    confirmButton = { TextButton(onClick = { confirmRemove = false; viewModel.removeCustomServer() },
+                        modifier = Modifier.testTag("remove_custom_server_confirm")) { Text(tr("Hapus", "Remove"), color = MaterialTheme.colorScheme.error) } },
+                    dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text(tr("Batal", "Cancel")) } })
+            }
+            if (state.hermesProvider == LlmProvider.NINE_ROUTER.id) {
+                Text(tr("Isi Base URL API dari instance 9Router kamu. API key opsional sesuai pengaturan server. Untuk beberapa instance, tambahkan server kustom bernama 9Router.",
+                    "Enter the API base URL of your 9Router instance. The API key is optional depending on its settings. For multiple instances, add named custom servers."),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (state.hermesProvider == "claude") {
                 Text(tr("Gunakan API key dari Anthropic Console. Tagihan API terpisah dari langganan Claude.",
                     "Use an API key from Anthropic Console. API billing is separate from Claude subscriptions."),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (state.hermesProvider == "openai") {
-                Text(tr("Gunakan key dari platform OpenAI. Tagihan API terpisah dari langganan ChatGPT. Untuk 9Router, pilih Server kustom.",
-                    "Use an OpenAI Platform key. API billing is separate from ChatGPT subscriptions. For 9Router, choose Custom server."),
+                Text(tr("Gunakan key dari platform OpenAI. Tagihan API terpisah dari langganan ChatGPT. Untuk 9Router, pilih entri 9Router.",
+                    "Use an OpenAI Platform key. API billing is separate from ChatGPT subscriptions. For 9Router, choose the 9Router entry."),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -217,6 +253,10 @@ internal fun ProviderFields(state: SettingsUiState, viewModel: SettingsViewModel
             Text(result?.second ?: tr("Hanya membaca daftar model. Tidak mengirim pesan.", "Only reads the model list. No message is sent."),
                 modifier = Modifier.testTag("openai_access_result"), style = MaterialTheme.typography.bodySmall,
                 color = if (result?.first == false) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (testModels != null) OutlinedButton(onClick = testModels, enabled = state.buildServerConfig().isHermesConfigured && !state.isTestingHermes,
+            modifier = Modifier.fillMaxWidth().springPress().testTag("settings_test_models"), shape = RoundedCornerShape(14.dp)) {
+            Text(tr("Tes & bandingkan model", "Test & compare models"))
         }
         if (state.detectedModels.isNotEmpty()) ChoiceRow(tr("Model terdeteksi", "Detected models"), state.hermesModel,
             state.detectedModels.map { it to it }, "detected_model", onSelect = viewModel::updateHermesModel)

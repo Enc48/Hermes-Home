@@ -15,7 +15,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.AltRoute
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -91,7 +90,12 @@ internal fun SettingsRow(icon: ImageVector?, title: String, tag: String, summary
                 "app_theme_picker" -> R.drawable.pal_paint
                 "app_language_picker" -> R.drawable.pal_world
                 "settings_chat" -> R.drawable.pal_headset
-                "settings_about" -> R.drawable.pal_shield
+                "settings_about", "app_security" -> R.drawable.pal_shield
+                "app_license" -> R.drawable.pal_book
+                "app_privacy" -> R.drawable.pal_lock
+                "app_notices" -> R.drawable.pal_braces
+                "edit_profile_ssh" -> R.drawable.pal_terminal
+                "edit_profile_provider" -> R.drawable.pal_headset
                 else -> null
             }
             if (tag == "settings_terminal") CompanionArt(Pal.Terminal, Modifier.size(28.dp), greet = false)
@@ -245,12 +249,14 @@ internal fun LazyListScope.settingsIndex(state: SettingsUiState, prefs: AppPrefe
 
 @Composable
 internal fun ProviderSymbol(id: String) {
-    val (symbol, ink) = when (id) {
-        "google" -> Icons.Default.AutoAwesome to Lilac
-        "openai" -> Icons.Default.Forum to Mint
-        "claude" -> Icons.Default.LightMode to Coral
-        "openrouter" -> Icons.AutoMirrored.Filled.AltRoute to Gold
-        else -> Icons.Default.Dns to MaterialTheme.colorScheme.primary
-    }
-    Icon(symbol, null, Modifier.size(25.dp), tint = ink)
+    // Provider marks identify the service; 9Router and custom servers use Hermes Home art.
+    MiniArt(when (id) {
+        "google" -> R.drawable.logo_gemini
+        "openai", "chatgpt" -> R.drawable.logo_openai
+        "claude" -> R.drawable.logo_claude
+        "9router" -> R.drawable.pal_route
+        "openrouter" -> R.drawable.logo_openrouter
+        "add" -> R.drawable.pal_plus
+        else -> R.drawable.pal_server_mini
+    }, size = 30)
 }

@@ -426,6 +426,76 @@ class WorkspaceDesignTest {
         roborazziOptions = RoborazziOptions(taskType = RoborazziTaskType.Record)
     )
 
+    @Test fun nineRouterPresetHasAnEditableUrlAndOptionalKey() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("homeserver_encrypted_vault", Context.MODE_PRIVATE).edit()
+            .putString("saved_profile_ids", "lab").putString("active_profile_id", "lab")
+            .putString("profile_lab_name", "Home Lab").commit()
+        val storage = EncryptedStorage(context)
+        val api = HermesApiClient()
+        val vm = com.example.ui.settings.SettingsViewModel(storage, api)
+        vm.selectProvider(com.example.data.model.LlmProvider.NINE_ROUTER)
+        compose.setContent { MyApplicationTheme(darkTheme = true) {
+            SettingsScreen(storage, api, onConfigUpdated = { error("Unexpected save") }, viewModel = vm,
+                section = "provider", onSectionChange = {})
+        } }
+        compose.onNodeWithTag("settings_custom_name_input").assertDoesNotExist()
+        compose.onNodeWithTag("chatgpt_sign_in_panel").assertDoesNotExist()
+        compose.runOnIdle { assertEquals("http://100.100.100.100:20128/v1", vm.uiState.value.hermesUrl) }
+        compose.onNodeWithTag("settings_hermes_url_input").performTextReplacement("https://router.example.invalid/v1")
+        compose.onNodeWithText("API key (opsional)").assertExists()
+        compose.runOnIdle {
+            assertEquals("9router", vm.uiState.value.hermesProvider)
+            assertEquals("https://router.example.invalid/v1", vm.uiState.value.hermesUrl)
+            assertEquals("", vm.uiState.value.hermesKey)
+        }
+        capture("9router-settings")
+    }
+
+    @Test fun chatGptSetupUsesBrowserLoginAndIgnoresStaleModelDiscovery() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("homeserver_encrypted_vault", Context.MODE_PRIVATE).edit()
+            .putString("saved_profile_ids", "lab").putString("active_profile_id", "lab")
+            .putString("profile_lab_name", "Home Lab").commit()
+        val storage = EncryptedStorage(context)
+        val api = HermesApiClient()
+        val vm = com.example.ui.settings.SettingsViewModel(storage, api)
+        vm.selectProvider(com.example.data.model.LlmProvider.CHATGPT)
+        compose.setContent { MyApplicationTheme(darkTheme = true) {
+            SettingsScreen(storage, api, onConfigUpdated = { error("Unexpected save") }, viewModel = vm,
+                section = "provider", onSectionChange = {})
+        } }
+        compose.onNodeWithTag("chatgpt_sign_in").assertIsDisplayed()
+        compose.onNodeWithTag("settings_hermes_key_input").assertDoesNotExist()
+        compose.onNodeWithTag("settings_hermes_url_input").assertDoesNotExist()
+        capture("chatgpt-sign-in")
+        compose.onNodeWithTag("chatgpt_sign_in").performClick()
+        compose.onNodeWithTag("chatgpt_sign_in_dialog").assertIsDisplayed()
+        compose.onNodeWithTag("chatgpt_callback_input").assertExists()
+        compose.onNodeWithTag("chatgpt_connect").assertIsNotEnabled()
+        capturePanel("chatgpt_sign_in_dialog", "chatgpt-login-dialog")
+        compose.onNodeWithText("Batal").performClick()
+        compose.onNodeWithTag("chatgpt_sign_in_dialog").assertDoesNotExist()
+        compose.runOnIdle {
+            val reference = "codex:00000000-0000-0000-0000-000000000001"
+            vm.useChatGptSession(reference)
+            vm.useChatGptModels("other-profile", reference, listOf("wrong-profile"))
+            vm.useChatGptModels("lab", "different-reference", listOf("wrong-login"))
+            assertEquals("", vm.uiState.value.hermesModel)
+            vm.useChatGptModels("lab", reference, listOf("available-model"))
+            assertEquals("available-model", vm.uiState.value.hermesModel)
+            vm.updateHermesModel("chosen-model")
+            vm.useChatGptModels("lab", reference, listOf("available-model"))
+            assertEquals("chosen-model", vm.uiState.value.hermesModel)
+            vm.selectProvider(com.example.data.model.LlmProvider.OPENAI)
+            vm.useChatGptModels("lab", reference, listOf("late-model"))
+            assertEquals("", vm.uiState.value.hermesModel)
+            assertEquals("", vm.uiState.value.hermesKey)
+        }
+        compose.onNodeWithTag("settings_hermes_key_input").assertIsDisplayed()
+        compose.onNodeWithTag("chatgpt_sign_in_panel").assertDoesNotExist()
+    }
+
     @Test fun openAiSetupFromChatChecksAccessSeparatelyAndBackRestoresProvider() {
         okhttp3.mockwebserver.MockWebServer().use { server ->
             // Metadata-only fixture, as with settings(). Android Keystore is device-only.
@@ -548,8 +618,8 @@ class WorkspaceDesignTest {
         val context = org.robolectric.RuntimeEnvironment.getApplication()
         com.example.data.update.UpdateStatus.record(context, null, background = false)
         val notes = checkNotNull(com.example.data.update.installedReleaseNotes(context))
-        assertEquals(4, notes.indonesian.size)
-        assertEquals(4, notes.english.size)
+        assertEquals(6, notes.indonesian.size)
+        assertEquals(6, notes.english.size)
         settings(true, compact = false)
         openDetail("updates")
         compose.onNodeWithText("Yang baru di versi terpasang").assertIsDisplayed()

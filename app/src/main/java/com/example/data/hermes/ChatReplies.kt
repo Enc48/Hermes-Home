@@ -35,7 +35,7 @@ internal class ChatRequest(
             photoBinding(profile, latest, null) == binding && session in store.getChatSessionIds()
     }
     fun checks(store: EncryptedStorage?): ProviderChecks? {
-        if (prompt.isServerOutput || agent != null || preferences.providerCopyOnly || !config.isSshConfigured || !photos.isNullOrEmpty() || pdfs.isNotEmpty()) return null
+        if (config.hermesProvider == "chatgpt" || prompt.isServerOutput || agent != null || preferences.providerCopyOnly || !config.isSshConfigured || !photos.isNullOrEmpty() || pdfs.isNotEmpty()) return null
         return ProviderChecks(config, current = { matchesProvider(store) })
     }
     fun retryPhotos(): RetryPhotos? {
@@ -66,6 +66,7 @@ internal class ChatRequest(
             history = history, config = config, beforeAttempt = { attempt ->
                 if (prompt.isServerOutput || attempt > 0) check(matchesProvider(store)) { "Tujuan berubah. Pengiriman dihentikan." }
             },
+            currentConnection = { matchesProvider(store) },
             focused = preferences.chatFocused, responseInstructions = preferences.responseInstructions(),
             reasoningEffort = preferences.chatEffort.ifBlank { null }, replyToId = prompt.replyToId,
             photos = photos.orEmpty(), pdfs = pdfs, checks = checks, waitToRetry = reconnect::waitForRoute, onConnected = reconnect::connected, onUsage = { data, model ->

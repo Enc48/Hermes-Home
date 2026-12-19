@@ -43,7 +43,7 @@ Before a wider rollout, test an update from 1.3.2 without uninstalling and confi
 
 - Connect a Linux host or select an existing SSH session in Terminal. The middle tab samples CPU activity over one second, memory usage (`MemTotal − MemAvailable`), the root filesystem and uptime. A dash means unavailable, not zero.
 - Monitoring uses a separate read-only exec channel over the active connection while Home is visible. It waits ten seconds between samples. No server agent is required. Restricted SSH accounts or missing Linux utilities may prevent collection. Choose an SSH tab to see server metrics while a device shell is open.
-- Tap the arrow on the CPU card to return to the active terminal. RAM, disk and uptime open their respective details. The Docker card shows the active count; tap it to see every container by name, image and state, including stopped containers. Home checks Docker every 30 seconds while visible using the existing SSH account. If Docker access is unavailable, the Linux metrics continue separately.
+- Tap the arrow on the CPU card to return to the active terminal. RAM, disk and uptime open their respective details. The Docker card shows the active count; tap it to see every container by name, image and state, including stopped containers; search by name or image, or filter Up/Down, once there are more than four. In the Preview, tap a container to see its status, start time, exit code, restarts, restart policy and ports, read its last 200 log lines, and start, stop or restart it. Each action shows the exact `docker` command and runs only after you confirm. Logs stay on the phone and are not saved. Home checks Docker every 30 seconds while visible using the existing SSH account. If Docker access is unavailable, the Linux metrics continue separately.
 - Add a named HTTP(S) port for the displayed server to launch it in a browser. Shortcuts are local to that SSH host, port and username. Review saved commands in Terminal before inserting them.
 
 ## Terminal
@@ -141,15 +141,37 @@ Choose a provider in **Settings > Server profiles > Provider & model**:
 
 | Provider | Connection |
 | --- | --- |
-| 9router / custom server | Your OpenAI-compatible API base URL; an API key is optional if the server permits it. |
+| 9Router | Your 9Router instance's API base URL; an API key is optional if the server permits it. Saved independently of custom servers. |
+| Custom server | Your OpenAI-compatible API base URL; an API key is optional if the server permits it. Add more named servers as needed. |
 | Google Gemini | Google's OpenAI-compatible endpoint with your API key. |
-| OpenAI | OpenAI's chat-completions API with your API key. |
+| ChatGPT · Codex (Preview) | Sign in to your ChatGPT account in the browser; the app catches the callback or you paste it. Uses the account's Codex access. |
 | Claude (Anthropic) | Anthropic's native Messages API with your API key. |
 | OpenRouter | OpenRouter's chat-completions API with your API key. |
 
-The app remembers saved URL, key, and model settings for each provider. Provider accounts, credits, model permissions, and service availability are your responsibility. Connection checks send a short model request and can consume provider quota.
+Pickers show each provider's own logo. The older **OpenAI** API-key entry is hidden from pickers; a profile that already uses it keeps working and still shows it. The app remembers saved URL, key, and model settings for each provider. In the local Preview, choose **+ Add custom server** to keep multiple named OpenAI-compatible servers, each with its own URL, optional key and model. Select them by name in Settings or the chat model picker. Added servers can be renamed or removed; the original custom slot stays available. Tap **Save** to persist connection changes.
+
+Provider accounts, credits, model permissions, and service availability are your responsibility. Connection checks send a short model request and can consume provider quota.
+
+In Settings → Provider & model, **Test & compare models** lists the provider's models with a **Test** button on each row. One tap sends one short message, with no retry, and shows pass or fail, response time and a sample reply. Results from different providers stay in memory for the session so you can compare them and copy a summary; they are cleared when the app closes. **Test all (N)** asks once, then tests every listed model (or every search match) one at a time; **Stop** cancels the remaining ones. Tap **Use this model** on a row that passed to select it for the connection, then tap **Save** to keep the change. Every test uses provider quota.
 
 Tap the chat title or the controls icon in the empty composer, use `/model`, or open connection settings to pick a model. Search the server's catalog, see the current model first, and select a returned model ID. The picker uses a fixed window so scrolling a long list does not drag the whole panel. If catalog discovery is unavailable, you can enter the model ID manually in connection settings.
+
+### ChatGPT account sign-in (Preview)
+
+1. Open **Settings > Server profiles > Provider & model**, then select **ChatGPT · Codex**.
+2. Tap **Sign in with ChatGPT**, then **Open sign-in**. The browser opens OpenAI's sign-in page.
+3. Sign in and approve access. The browser returns to `http://localhost:1455/auth/callback`; Hermes Home listens there on the phone only and connects automatically.
+4. If Android paused the app and the browser shows an error page, copy the full address from the browser bar, return to Hermes Home, paste it into **Or paste the callback URL** and tap **Connect**. Only the callback from the current attempt is accepted.
+5. The app stores the local session and reads the available model catalog. Choose a model, then tap **Save**.
+6. Send a text message, or use **Test chat reply** to send one short request. It uses the account's Codex allowance. Access depends on the account and OpenAI's service availability.
+
+This connection supports text chat and UTF-8 text files. Photos, original PDFs and automatic Provider server checks are not supported in this Preview.
+
+Account tokens are encrypted on the device in a separate session store. They are excluded from connection-profile exports; importing profiles requires a new sign-in. **Sign out** removes the profile's local session immediately, including before saving the connection form. Deleting the profile also removes its session. Token refresh cannot restore a session after sign-out. This is local sign-out; manage remote account authorizations in OpenAI's account settings.
+
+The app talks directly to OpenAI's fixed authentication and Codex endpoints. It does not ask for your account password inside Hermes Home or send the session to a custom gateway. Chat uses Codex Responses and never automatically repeats a generation after a network or HTTP failure. If the session is rejected, sign out and sign in again. Start a new chat if an older conversation contains unsupported image/PDF turns.
+
+The protocol is covered by synthetic login, refresh, cancellation and SSE tests. A real account's browser approval and response still require verification on a device; these tests do not establish production sign-in availability.
 
 ### Conversations and commands
 

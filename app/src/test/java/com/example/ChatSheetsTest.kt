@@ -118,6 +118,38 @@ class ChatSheetsTest {
         assertEquals("custom", selected?.hermesProvider)
     }
 
+    @Test fun textOnlyChatKeepsTextFilesAndCommandsWithoutOfferingPhotos() {
+        var pickedPhoto: Boolean? = null
+        compose.setContent { MyApplicationTheme {
+            com.example.ui.hermes.AddToChat(true, false, {}, { pickedPhoto = it }, allowPhoto = false)
+        } }
+        compose.onNodeWithTag("chat_commands").performClick()
+        compose.onNodeWithTag("chat_add_photo").assertDoesNotExist()
+        compose.onNodeWithTag("chat_show_commands").assertIsDisplayed()
+        compose.onNodeWithTag("chat_add_document").assertIsDisplayed().performClick()
+        assertEquals(false, pickedPhoto)
+    }
+
+    @Test fun chatProviderMenuListsCustomServersUnderTheirOwnNames() {
+        val config = ServerConfig(hermesBaseUrl = "https://example.org/local", hermesApiKey = "local-fixture", hermesModel = "m1", llmProviders = mapOf(
+            "custom_router" to LlmProviderSettings("https://example.org/router", "router-fixture", "m2", "9Router"),
+            "custom_magpie" to LlmProviderSettings("https://example.org/magpie", "magpie-fixture", "m3", "Magpie")))
+        var applied: ServerConfig? = null
+        compose.setContent { MyApplicationTheme {
+            ChatModelPicker(config, "", { applied = it }, {}, {}, loadModels = { Result.success(listOf(it.hermesModel)) })
+        } }
+        compose.onNodeWithTag("chat_provider").performClick()
+        compose.onNodeWithTag("chat_provider_custom_router").assertIsDisplayed()
+        compose.onAllNodesWithText("9Router").assertCountEquals(2)
+        compose.onNodeWithText("Magpie").assertExists()
+        compose.onNodeWithTag("chat_provider_custom_router").performClick()
+        compose.onNodeWithTag("model_option_m2").assertIsDisplayed().performClick()
+        assertEquals("custom_router", applied?.hermesProvider)
+        assertEquals("https://example.org/router", applied?.hermesBaseUrl)
+        assertEquals("router-fixture", applied?.hermesApiKey)
+        assertEquals("m2", applied?.hermesModel)
+    }
+
     @Test fun providerSearchIsRestoredOnlyWhenReturningToThatProvider() {
         val config = ServerConfig(hermesBaseUrl = "https://example.org/local", llmProviders = mapOf(
             "google" to LlmProviderSettings("https://example.org/second", "fixture", "second")))
