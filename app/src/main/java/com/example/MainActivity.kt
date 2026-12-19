@@ -340,7 +340,7 @@ fun MainContentScreen(returnToChat: Boolean = false, onChatVisible: (Boolean) ->
     }
 
     val terminalManager = remember { com.example.data.ssh.SshSessionHost.manager(context) }
-    val hermesClient by remember { lazy { HermesApiClient() } }
+    val hermesClient by remember { lazy { HermesApiClient(context = context.applicationContext) } }
     val hermesMessages = remember { mutableStateListOf<ChatMessage>() }
 
     var selectedTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(if (returnToChat) AppTab.HERMES else AppTab.TERMINAL) }

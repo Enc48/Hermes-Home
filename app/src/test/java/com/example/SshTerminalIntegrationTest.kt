@@ -44,6 +44,9 @@ class SshTerminalIntegrationTest {
                 when (command) {
                     com.example.data.ssh.METRICS_COMMAND -> EchoShell("uptime 123.4\ndisk 1000 250\n")
                     com.example.data.ssh.DOCKER_COMMAND -> EchoShell("worker|worker:v2|exited\ncache|redis:7|running\n")
+                    com.example.data.ssh.dockerDetailCommand("cache") -> EchoShell("running|2026-12-19T01:02:03.5Z|0|1|always|80/tcp 443/tcp \n")
+                    com.example.data.ssh.dockerLogsCommand("cache") -> EchoShell("2026-12-19T01:00:00Z ready\n")
+                    com.example.data.ssh.dockerActionCommand("cache", com.example.data.ssh.DockerAction.RESTART) -> EchoShell("cache\n")
                     else -> error("Unexpected exec command")
                 }
             }
@@ -67,6 +70,12 @@ class SshTerminalIntegrationTest {
             val containers = terminal.containers()
             assertEquals(listOf("cache", "worker"), containers.map { it.name })
             assertEquals(listOf("running", "exited"), containers.map { it.state })
+            val detail = terminal.containerDetail("cache")
+            assertEquals("running", detail.status)
+            assertEquals(listOf("80/tcp", "443/tcp"), detail.ports)
+            assertEquals("2026-12-19T01:00:00Z ready", terminal.containerLogs("cache"))
+            terminal.containerAction("cache", com.example.data.ssh.DockerAction.RESTART)
+            assertTrue(runCatching { terminal.containerAction("cache; reboot", com.example.data.ssh.DockerAction.STOP) }.isFailure)
             val system = org.json.JSONObject(com.example.data.hermes.ProviderCheck.SYSTEM.inspect(config) {})
             assertEquals(123L, system.getLong("uptime_seconds"))
             assertEquals(250L, system.getLong("root_used_kib"))

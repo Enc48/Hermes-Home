@@ -1,13 +1,17 @@
-<!-- hermes-version-code: 10 -->
+<!-- hermes-version-code: 11 -->
 
 ### Yang baru
-- Question Tool kini bisa tampil di chat Hermes Agent seperti di mode Provider, dengan tombol pilihan dan kolom jawaban sendiri. Dukungan ini juga berlaku untuk chat dengan foto.
-- Aktifkan Putuskan SSH sekali ketuk untuk menutup semua koneksi SSH Terminal dan menghentikan reconnect langsung dari notifikasi saat HP tidak terkunci.
-- Balasan Hermes Agent yang selesai di latar belakang mengganti status menunggu dengan notifikasi hasil. Saat koneksi terganggu, app bisa cek ulang status tanpa mengirim ulang prompt.
-- Setelan Pembaruan menampilkan catatan versi terpasang meskipun tidak ada APK baru untuk diunduh.
+- Masuk dengan akun ChatGPT lewat browser, tanpa API key. Hasil login ditangkap otomatis atau URL callback bisa ditempel. Model Codex seperti gpt-6-luna dan gpt-6-sol bisa dipakai. Entri OpenAI digabung ke ChatGPT.
+- Simpan beberapa server kustom dengan nama sendiri, dan pakai 9Router sebagai provider tersendiri dengan alamat yang terisi otomatis dari host SSH.
+- Tes model: satu ketukan mengirim satu pesan pendek. Bandingkan waktu antar provider, Tes semua sekaligus, lalu ketuk Pakai model ini pada model yang lolos.
+- Kontrol Docker di Beranda: lihat detail dan log container, lalu mulai, hentikan, atau ulang setelah konfirmasi yang menampilkan perintah persisnya.
+- Logo asli ChatGPT, Claude, Gemini, dan OpenRouter di pilih model dan pengaturan, plus ikon yang lebih konsisten di seluruh app.
+- APK lebih kecil karena terjemahan pustaka yang tidak dipakai dibuang.
 
 ### What's new
-- Question Tool cards can now appear in Hermes Agent chats just like in Provider mode, with selectable options and a custom answer field. This also works in chats with photos.
-- Enable One-tap SSH disconnect to close all Terminal SSH connections and stop retries from the notification when the phone is unlocked.
-- Hermes Agent replies that finish in the background replace the waiting status with a result notification. On connection loss, the app can check status again without resending the prompt.
-- Update settings show notes for the installed version even when there is no newer APK to download.
+- Sign in with your ChatGPT account in the browser, no API key. The login is caught automatically or you can paste the callback URL. Codex models like gpt-6-luna and gpt-6-sol work. The OpenAI entry is merged into ChatGPT.
+- Keep several named custom servers, and use 9Router as its own provider with an address filled in from the SSH host.
+- Model test: one tap sends one short message. Compare response times across providers, Test all at once, then tap Use this model on one that passed.
+- Docker control on Home: view container details and logs, then start, stop or restart after a confirmation that shows the exact command.
+- Real ChatGPT, Claude, Gemini and OpenRouter logos in the model picker and settings, plus more consistent icons across the app.
+- Smaller APK: unused library translations are dropped.

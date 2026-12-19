@@ -17,6 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.hermes.HermesApiClient
 import com.example.data.model.LlmProvider
+import com.example.data.model.isCustomProvider
 import com.example.data.model.ServerConfig
 import com.example.ui.components.AppMenu
 import com.example.ui.i18n.tr
@@ -37,15 +38,21 @@ internal fun ChatModelPicker(
     options: (@Composable (ServerConfig) -> Unit)? = null,
     loadModels: suspend (ServerConfig) -> Result<List<String>>
 ) {
-    var provider by remember(active) { mutableStateOf(LlmProvider.fromId(active.hermesProvider)) }
-    val selected = remember(active, provider) { active.selectProvider(provider) }
-    val switching = provider.id != active.hermesProvider
-    fun ready(option: LlmProvider): Boolean {
-        val candidate = active.selectProvider(option)
-        return candidate.hermesBaseUrl.isNotBlank() && (!option.requiresKey || candidate.hermesApiKey.isNotBlank())
+    var providerId by remember(active) { mutableStateOf(active.hermesProvider) }
+    val provider = LlmProvider.fromId(providerId)
+    val selected = remember(active, providerId) { active.selectProviderId(providerId) }
+    val switching = providerId != active.hermesProvider
+    fun ready(id: String): Boolean {
+        val candidate = active.selectProviderId(id)
+        return candidate.hermesBaseUrl.isNotBlank() && (!LlmProvider.fromId(id).requiresKey || candidate.hermesApiKey.isNotBlank())
     }
+    fun chooseId(id: String) {
+        if (ready(id)) providerId = id else onConfigure(LlmProvider.fromId(id))
+    }
+    // The rail has one entry for all custom servers. Open the first one that is ready.
     fun choose(option: LlmProvider) {
-        if (ready(option)) provider = option else onConfigure(option)
+        if (option != LlmProvider.CUSTOM) return chooseId(option.id)
+        chooseId(active.customServerIds.firstOrNull(::ready) ?: option.id)
     }
     ModelPickerDialog(selected, onSelect = { model ->
         onApply(selected.copy(hermesModel = model).withCurrentProviderSaved())
@@ -58,19 +65,22 @@ internal fun ChatModelPicker(
                     .clickable { expanded = true }.testTag("chat_provider").heightIn(min = 48.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     ProviderSymbol(provider.id)
-                    Text(provider.displayName(), Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(serverName(providerId, selected.customName(providerId)), Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Icon(Icons.Default.ExpandMore, tr("Ganti provider", "Switch provider"), tint = com.example.ui.components.Lilac)
                 }
                 AppMenu(expanded, { expanded = false }) {
-                    LlmProvider.entries.forEach { option ->
-                        val ready = ready(option)
-                        DropdownMenuItem(text = { Text(option.displayName()) }, leadingIcon = { ProviderSymbol(option.id) },
+                    // Built-in providers, then every saved custom server under its own name.
+                    val entries = LlmProvider.pickable(providerId).map { it.id } + active.customServerIds
+                    entries.forEach { id ->
+                        val ready = ready(id)
+                        DropdownMenuItem(text = { Text(serverName(id, active.customName(id)), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            leadingIcon = { ProviderSymbol(id) },
                             trailingIcon = {
                                 if (!ready) Icon(Icons.Default.Settings, tr("Atur provider", "Set up provider"), tint = com.example.ui.components.Lilac)
-                                else if (option == provider) Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
-                            }, modifier = Modifier.testTag("chat_provider_${option.id}"), onClick = {
+                                else if (id == providerId) Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
+                            }, modifier = Modifier.testTag("chat_provider_$id"), onClick = {
                                 expanded = false
-                                choose(option)
+                                chooseId(id)
                             })
                     }
                 }
@@ -80,6 +90,12 @@ internal fun ChatModelPicker(
 
 @Composable
 private fun LlmProvider.displayName() = if (this == LlmProvider.CUSTOM) tr("Server kustom", "Custom server") else label
+
+// A custom server shows the name the user gave it. The unnamed original slot keeps the localized default.
+@Composable
+private fun serverName(id: String, name: String): String =
+    if (id == LlmProvider.NINE_ROUTER.id) LlmProvider.NINE_ROUTER.label
+    else if (isCustomProvider(id)) name.ifBlank { tr("Server kustom", "Custom server") } else LlmProvider.fromId(id).label
 
 @Composable
 fun ModelPickerSheet(
@@ -156,7 +172,7 @@ internal fun ModelPickerDialog(
             }
             ModelBrowser("direct:$profile:${provider.id}:${config.hermesBaseUrl}", entries, query, { query = it },
                 onDismiss, { refresh++ }, loading, false, ::apply, shortcuts = { favorites, showAll ->
-                    val providers = if (changeProvider == null) listOf(provider) else LlmProvider.entries
+                    val providers = if (changeProvider == null) listOf(provider) else LlmProvider.entries.filter { it != LlmProvider.OPENAI || it == provider }
                     providers.forEach { option ->
                         ProviderShortcut(option.id, option.displayName(), !favorites && option == provider) {
                             showAll()
@@ -167,7 +183,7 @@ internal fun ModelPickerDialog(
                     if (providerControl != null) providerControl()
                     else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ProviderSymbol(provider.id)
-                        Text(provider.displayName(), fontWeight = FontWeight.Bold)
+                        Text(serverName(config.hermesProvider, config.customName()), fontWeight = FontWeight.Bold)
                     }
                 }, status = {
                     Column(Modifier.padding(horizontal = 6.dp)) {

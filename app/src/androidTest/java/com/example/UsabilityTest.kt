@@ -621,6 +621,61 @@ class UsabilityTest {
         }
     }
 
+    @Test fun customServersCanBeAddedSwitchedAndRemoved() {
+        FixtureServer().use { fixture ->
+            val storage = EncryptedStorage(context)
+            storage.saveConfig(ServerConfig(hermesBaseUrl = fixture.url, hermesModel = "test/alpha", hermesApiKey = "first-fixture"))
+            openApp()
+            compose.onNodeWithTag("tab_settings").performClick()
+            compose.onNodeWithTag("settings_connection").performScrollTo().performClick()
+            compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("edit_profile_provider"))
+            compose.onNodeWithTag("edit_profile_provider").performScrollTo().performClick()
+            // Add a second server from the provider picker.
+            compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("llm_provider_picker"))
+            compose.onNodeWithTag("llm_provider_picker").performScrollTo().performClick()
+            compose.onNodeWithTag("llm_provider_add").performClick()
+            compose.onNodeWithTag("custom_server_name_input").performTextInput("9Router")
+            compose.onNodeWithTag("add_custom_server_confirm").performClick()
+            compose.onNodeWithTag("settings_custom_name_input").assertTextContains("9Router")
+            compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("settings_hermes_url_input"))
+            compose.onNodeWithTag("settings_hermes_url_input").performTextInput(fixture.url)
+            compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("settings_hermes_key_input"))
+            compose.onNodeWithTag("settings_hermes_key_input").performTextInput("router-fixture")
+            compose.onNodeWithTag("settings_save_top").assertIsDisplayed().performClick()
+            val saved = storage.loadConfig()
+            val added = saved.customServerIds.single { saved.customName(it) == "9Router" }
+            assertEquals("router-fixture", saved.llmProviders[added]?.apiKey)
+            assertEquals(fixture.url, saved.llmProviders[added]?.baseUrl)
+            // The original slot keeps its own settings.
+            assertEquals("first-fixture", saved.llmProviders["custom"]?.apiKey)
+            // Switching between servers in the picker restores the right key.
+            fun choose(id: String) {
+                closeKeyboard()
+                compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("llm_provider_picker"))
+                compose.onNodeWithTag("llm_provider_picker").performScrollTo().performClick()
+                compose.onNodeWithTag("llm_provider_$id").performClick()
+            }
+            choose("custom")
+            compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("settings_hermes_key_input"))
+            compose.onNodeWithContentDescription("Tampilkan API key").performClick()
+            compose.onNodeWithTag("settings_hermes_key_input").assertTextContains("first-fixture")
+            choose(added)
+            compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("settings_hermes_key_input"))
+            compose.onNodeWithContentDescription("Tampilkan API key").performClick()
+            compose.onNodeWithTag("settings_hermes_key_input").assertTextContains("router-fixture")
+            // Removing the added server falls back to the original slot and deletes its credentials.
+            compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("remove_custom_server"))
+            compose.onNodeWithTag("remove_custom_server").performScrollTo().performClick()
+            compose.onNodeWithTag("remove_custom_server_confirm").performClick()
+            compose.onNodeWithTag("settings_save_top").assertIsDisplayed().performClick()
+            val after = storage.loadConfig()
+            assertEquals("custom", after.hermesProvider)
+            assertFalse(after.customServerIds.any { after.customName(it) == "9Router" })
+            assertFalse(after.llmProviders.values.any { it.apiKey == "router-fixture" })
+            screenshot("settings-custom-servers")
+        }
+    }
+
     @Test fun providersKeepSeparateKeysAndModelsAcrossSaveAndBackup() {
         FixtureServer().use { fixture ->
             val storage = EncryptedStorage(context)

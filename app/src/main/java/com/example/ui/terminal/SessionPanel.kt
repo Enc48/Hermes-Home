@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.ssh.SshTerminalSession
 import com.example.data.ssh.TerminalConnectionState
 import com.example.ui.components.*
@@ -141,8 +142,7 @@ private fun SessionRow(item: SshTerminalSession, index: Int, active: Boolean,
         Row(Modifier.weight(1f).heightIn(min = 72.dp).clickable { onSelect(item.id) }.semantics { selected = active }
             .testTag("pick_session_$index").padding(start = 14.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(if (item.isLocal) Icons.Default.PhoneAndroid else Icons.Default.Dns, null,
-                tint = if (active) ShellAccent else ShellMuted, modifier = Modifier.size(21.dp))
+            MiniArt(if (item.isLocal) R.drawable.pal_keyboard else R.drawable.pal_server_mini, size = 30)
             Column(Modifier.weight(1f)) {
                 Text(title, color = ShellInk, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -152,7 +152,7 @@ private fun SessionRow(item: SshTerminalSession, index: Int, active: Boolean,
         }
         if (item.tmuxTarget != null && onEndTmux != null) {
             IconButton({ onEndTmux(item) }, Modifier.testTag("end_tmux_tab_$index")) {
-                Icon(Icons.Default.DeleteOutline, tr("Akhiri $title di server", "End $title on server"), tint = ShellTheme.error)
+                MiniArt(R.drawable.pal_trash, tr("Akhiri $title di server", "End $title on server"), size = 26)
             }
         }
         Box {
@@ -162,7 +162,7 @@ private fun SessionRow(item: SshTerminalSession, index: Int, active: Boolean,
             }
             AppMenu(expanded, { expanded = false }) {
                 DropdownMenuItem(text = { Text(tr("Ganti nama sesi", "Rename session")) },
-                    leadingIcon = { Icon(Icons.Default.Edit, null, tint = ShellAccent) }, modifier = Modifier.testTag("rename_session"),
+                    leadingIcon = { MiniArt(R.drawable.pal_pencil, size = 24) }, modifier = Modifier.testTag("rename_session"),
                     onClick = { expanded = false; onAction(TerminalSheet.Action(item.id, close = false, fromPanel = true)) })
                 if (!item.isLocal && (connection is TerminalConnectionState.Connected || connection is TerminalConnectionState.Connecting)) {
                     DropdownMenuItem(text = { Text(when {
@@ -258,8 +258,18 @@ internal fun TerminalMenuRow(icon: ImageVector, label: String, modifier: Modifie
         .background(if (danger) color.copy(alpha = .09f) else ShellKey)
         .clickable(onClick = onSelect).heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(34.dp).background(accent.copy(alpha = .11f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = accent, modifier = Modifier.size(19.dp))
+        val art = if (danger) null else when (icon) {
+            Icons.Default.Terminal -> R.drawable.pal_terminal
+            Icons.Default.Edit -> R.drawable.pal_pencil
+            Icons.Default.Tune -> R.drawable.pal_tune
+            Icons.Default.ContentCopy -> R.drawable.pal_copy
+            Icons.Default.ClearAll -> R.drawable.pal_pocket
+            Icons.Default.History -> R.drawable.pal_history
+            else -> null
+        }
+        Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
+            if (art != null) MiniArt(art, size = 28)
+            else Icon(icon, null, tint = accent, modifier = Modifier.size(19.dp))
         }
         Text(label, Modifier.weight(1f), color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         if (icon == Icons.Default.Terminal || icon == Icons.Default.Edit || icon == Icons.Default.Tune)

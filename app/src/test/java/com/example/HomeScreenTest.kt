@@ -160,6 +160,81 @@ class HomeScreenTest {
         assertTrue(runCatching { parseContainers("unexpected response") }.isFailure)
     }
 
+    @Test fun containerDialogShowsDetailsLogsAndConfirmsEveryAction() {
+        val rows = parseContainers("web|nginx:alpine|running\nworker|registry.example.org/workers/background:latest|exited\nweird name|x|running".replace("weird name", "bad,name"))
+        val acted = mutableListOf<Pair<String, com.example.data.ssh.DockerAction>>()
+        var changed = 0
+        val control = com.example.ui.home.DockerControl(
+            detail = { com.example.data.ssh.ContainerDetail(if (it == "web") "running" else "exited", "2026-12-19T01:02:03Z", 0, 1, "always", listOf("80/tcp")) },
+            logs = { "2026-12-19T01:00:00Z listening" },
+            act = { name, action -> acted += name to action })
+        compose.setContent { MyApplicationTheme(darkTheme = true) { DockerOverview(rows, false, control, "demo@lab.example.org", { changed++ }) {} } }
+        compose.onNodeWithTag("docker_all").performClick()
+        compose.onNodeWithTag("docker_row_web").performClick()
+        compose.onNodeWithTag("container_dialog").assertIsDisplayed()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("80/tcp").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("container_action_start").assertIsNotEnabled()
+        compose.onNodeWithTag("container_action_stop").assertIsEnabled()
+        captureDialog("container_dialog", "container-detail")
+        compose.onNodeWithTag("container_logs_button").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("2026-12-19T01:00:00Z listening").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("container_logs").assertIsDisplayed()
+        captureDialog("container_dialog", "container-logs")
+        // Nothing runs until the exact command is confirmed.
+        compose.onNodeWithTag("container_action_restart").performClick()
+        compose.onNodeWithText("docker restart web").assertIsDisplayed()
+        assertTrue(acted.isEmpty())
+        compose.onNodeWithText("Batal").performClick()
+        assertTrue(acted.isEmpty())
+        compose.onNodeWithTag("container_action_restart").performClick()
+        compose.onNodeWithTag("container_confirm").performClick()
+        compose.waitUntil(5000) { acted.isNotEmpty() && compose.onAllNodesWithTag("container_result").fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(listOf("web" to com.example.data.ssh.DockerAction.RESTART), acted)
+        compose.waitUntil(5000) { changed > 0 }
+    }
+
+    @Test fun unsupportedContainerNamesAndFailedActionsStayVisibleAndSafe() {
+        val rows = parseContainers("bad,name|x|running\nweb|nginx:alpine|exited")
+        val acted = mutableListOf<String>()
+        val control = com.example.ui.home.DockerControl(
+            detail = { com.example.data.ssh.ContainerDetail("exited", "", 137, 0, "no", emptyList()) },
+            logs = { error("denied") },
+            act = { name, _ -> acted += name; throw java.io.IOException("permission denied while trying to connect to the Docker daemon socket") })
+        compose.setContent { MyApplicationTheme(darkTheme = true) { DockerOverview(rows, false, control, "", {}) {} } }
+        compose.onNodeWithTag("docker_all").performClick()
+        compose.onNodeWithTag("docker_row_bad,name").performClick()
+        compose.onNodeWithTag("container_action_start").assertDoesNotExist()
+        compose.onNodeWithTag("container_logs_button").assertDoesNotExist()
+        compose.onAllNodesWithContentDescription("Tutup").onLast().performClick()
+        compose.onNodeWithTag("docker_row_web").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("137").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("container_action_stop").assertIsNotEnabled()
+        compose.onNodeWithTag("container_action_start").performClick()
+        compose.onNodeWithTag("container_confirm").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithTag("container_result").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("container_result").assertTextContains("permission denied", substring = true)
+        assertEquals(listOf("web"), acted)
+        compose.onNodeWithTag("container_logs_button").performClick()
+        compose.onNodeWithText("Log tidak bisa dibaca.").assertIsDisplayed()
+    }
+
+    @Test fun dockerListFiltersByNameAndState() {
+        val rows = parseContainers("web|nginx:alpine|running\nworker|queue/runner:1|exited\ndb|postgres:16|running\ncache|redis:7|running\nbackup|restic/restic|exited")
+        compose.setContent { MyApplicationTheme(darkTheme = true) { DockerOverview(rows, false) {} } }
+        compose.onNodeWithTag("docker_all").performClick()
+        compose.onNodeWithTag("docker_filter").assertIsDisplayed()
+        compose.onNodeWithTag("docker_filter_stopped").performClick()
+        compose.onNodeWithText("worker").assertIsDisplayed()
+        compose.onNodeWithText("web").assertDoesNotExist()
+        compose.onNodeWithTag("docker_filter_all").performClick()
+        compose.onNodeWithTag("docker_search").performTextInput("postgres")
+        compose.onNodeWithText("db").assertIsDisplayed()
+        compose.onNodeWithText("cache").assertDoesNotExist()
+        compose.onNodeWithTag("docker_search").performTextReplacement("zzz")
+        compose.onNodeWithTag("docker_no_match").assertIsDisplayed()
+        captureDialog("docker_list", "docker-filter")
+    }
+
     @Test fun lightDashboardFitsNarrowPhone() {
         var add = false
         compose.setContent {

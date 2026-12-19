@@ -1,5 +1,7 @@
 package com.example.ui.terminal
 
+import com.example.ui.components.MiniArt
+import com.example.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -8,7 +10,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -81,7 +82,7 @@ internal fun TmuxPicker(config: ServerConfig, store: TmuxStore, sessions: List<S
                                     color = colors.primary, style = MaterialTheme.typography.labelLarge)
                             }
                             IconButton({ removal = TmuxRemoval(item, label, false) }, Modifier.testTag("tmux_end_${item.name}")) {
-                                Icon(Icons.Default.DeleteOutline, tr("Akhiri $label di server", "End $label on server"), tint = colors.error)
+                                MiniArt(R.drawable.pal_trash, tr("Akhiri $label di server", "End $label on server"), size = 26)
                             }
                         }
                         if (!running) {

@@ -1,6 +1,16 @@
 # Changelog
 
-## 1.5.0-beta.3 (unreleased)
+## 1.5.0-beta.4 (unreleased)
+
+- Sign in with a ChatGPT account through the browser. A loopback callback finishes the login automatically, and the callback URL can be pasted if Android paused the app. Chat with Codex models, including Responses Lite models such as gpt-6-luna, without an API key.
+- Merge the OpenAI API-key entry into ChatGPT in provider pickers. Profiles that already use it keep working.
+- Keep several named custom servers and use 9Router as a separate provider with its address filled in from the SSH host.
+- Add a model test that sends one short message per tap, compares response times across providers, tests every listed model after one confirmation, and switches to a model that passed.
+- Control Docker containers from Home: details, on-device logs, and start, stop or restart after confirming the exact command.
+- Use the real ChatGPT, Claude, Gemini and OpenRouter logos in pickers and settings, and align icons across the app.
+- Drop unused library translations to reduce the APK size. An experimental `lean` build type is available for local testing only.
+
+## 1.5.0-beta.3
 
 - Show Provider-style Question Tool cards in Hermes Agent, including photo chats.
 - Post the result of background Agent replies and retry status checks without resubmitting accepted runs.

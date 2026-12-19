@@ -72,7 +72,7 @@ Buka **Terminal** dan pilih **Terminal HP**. Kalau sudah ada sesi yang terbuka, 
 
 ### Pilih AI dan mode chat
 
-Di **Setelan → Profil server → Provider & model**, pilih OpenAI, Gemini, Claude, OpenRouter, 9router, atau endpoint lain yang kompatibel dengan OpenAI. Gunakan akun atau server milikmu sendiri. Chat tidak memerlukan koneksi SSH.
+Di **Setelan → Profil server → Provider & model**, pilih ChatGPT (masuk dengan akun), Gemini, Claude, OpenRouter, 9router, atau endpoint lain yang kompatibel dengan OpenAI. Gunakan akun atau server milikmu sendiri. Chat tidak memerlukan koneksi SSH.
 
 - **⋮ → Server & Web** untuk administrasi server, Docker, jaringan, dan pembuatan website. Ini mode bawaan.
 - **⋮ → Bebas** untuk topik umum. Pilihan ini mengubah instruksi model, bukan menghapus riwayat. Kepatuhan pada batas topik bergantung pada model.
@@ -81,7 +81,15 @@ Contoh: buka `compose.yaml` di **Berkas**, pilih **Tanya Hermes**, lalu periksa 
 
 Tombol **+** di chat menerima foto hingga **25 MB** per gambar atau file teks UTF-8 hingga **512 KB**, termasuk `.md` dan `.txt`. Gunakan model yang mendukung gambar untuk foto. Perintah dari chat perlu konfirmasi sebelum dijalankan di server. Untuk Terminal HP, perintah masuk ke editor agar bisa diperiksa dulu.
 
-## Perubahan yang disiapkan untuk v1.5.0-beta.3
+## Perubahan yang disiapkan untuk v1.5.0-beta.4
+
+- **Masuk dengan akun ChatGPT.** Login lewat browser tanpa menempel API key. App menangkap redirect di HP, atau kamu bisa menempel URL callback. Model Codex seperti gpt-6-luna dan gpt-6-sol bisa dipakai untuk chat.
+- **Tes model.** Kirim satu pesan pendek ke model, bandingkan waktu respons antar provider, tes semua model yang tampil setelah satu konfirmasi, lalu ketuk **Pakai model ini** pada yang lolos. Setiap tes memakai kuota provider.
+- **Kontrol Docker.** Buka container dari Beranda untuk melihat detail dan lognya, lalu mulai, hentikan, atau ulang setelah mengonfirmasi perintah persisnya.
+- **Beberapa server kustom dan 9Router.** Simpan server kompatibel OpenAI dengan nama sendiri, dan pakai 9Router sebagai provider tersendiri.
+- Logo provider asli di pilihan, ikon yang lebih konsisten, dan APK yang lebih kecil.
+
+## Yang baru di v1.5.0-beta.3
 
 - **Question Tool di Hermes Agent** memakai kartu interaktif seperti mode Provider, dengan tombol pilihan dan kolom jawaban sendiri.
 - Aktifkan putus SSH sekali ketuk di Setelan untuk menutup sesi remote Terminal dan menghentikan reconnect langsung dari notifikasi saat HP tidak terkunci.

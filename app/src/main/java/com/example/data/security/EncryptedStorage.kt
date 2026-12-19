@@ -30,6 +30,8 @@ import javax.crypto.spec.GCMParameterSpec
 
 class EncryptedStorage(context: Context) {
 
+    private val appContext = context.applicationContext
+
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -283,6 +285,7 @@ class EncryptedStorage(context: Context) {
     }
 
     fun deleteProfile(profileId: String) {
+        com.example.data.codex.CodexAuthStore(appContext, this).clearProfile(profileId)
         AgentKind.entries.forEach { clearAgent(profileId, it) }
         val currentProfiles = loadProfiles().filter { it.id != profileId }
         saveProfileIds(currentProfiles.map { it.id })
@@ -813,6 +816,8 @@ class EncryptedStorage(context: Context) {
                 return Result.failure(IllegalArgumentException("Format backup tidak valid: profil kosong"))
             }
 
+            // Imported profile IDs must never inherit local account sessions, even when the IDs match.
+            com.example.data.codex.CodexAuthStore(appContext, this).clearAll()
             // An imported profile must never inherit a prior service authorization, even with the same ID.
             val agentKeys = prefs.all.keys.filter { it.startsWith("agent_") || it.startsWith("draft_folder_") }
             prefs.edit().apply { agentKeys.forEach { remove(it) } }.apply()

@@ -61,7 +61,7 @@ internal fun ProviderShortcut(id: String, name: String, current: Boolean, select
             "all" -> Icon(Icons.Default.Apps, null, tint = colors.primary)
             "hermes", "hermesagent", "hermes-agent" -> CompanionArt(Pal.Hermes, Modifier.size(34.dp), greet = false)
             "nous" -> CompanionArt(Pal.Cloud, Modifier.size(34.dp), greet = false)
-            "google", "openai", "claude", "openrouter", "custom" -> ProviderSymbol(id)
+            "9router", "google", "openai", "chatgpt", "claude", "openrouter", "custom" -> ProviderSymbol(id)
             "anthropic" -> ProviderSymbol("claude")
             "gemini" -> ProviderSymbol("google")
             else -> Text(name.take(2).uppercase(), color = Lilac, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
@@ -93,13 +93,13 @@ internal fun ModelBrowser(scope: String, entries: List<ModelEntry>, query: Strin
                 singleLine = true, shape = RoundedCornerShape(30.dp),
                 colors = TextFieldDefaults.colors(focusedContainerColor = surface, unfocusedContainerColor = surface,
                     focusedIndicatorColor = clear, unfocusedIndicatorColor = clear),
-                leadingIcon = { Icon(Icons.Default.Search, null, tint = Lilac) },
+                leadingIcon = { MiniArt(R.drawable.pal_search, size = 26) },
                 placeholder = { Text(tr("Cari model", "Find a model"), maxLines = 1) },
                 trailingIcon = { if (query.isNotEmpty()) IconButton({ change("") }, Modifier.testTag("clear_model_search")) {
                     Icon(Icons.Default.Close, tr("Hapus pencarian", "Clear search"), tint = com.example.ui.components.Coral)
                 } })
             IconButton(refresh, Modifier.testTag(if (agent) "agent_models_refresh" else "reload_models"), enabled = !loading || !agent) {
-                Icon(Icons.Default.Refresh, tr("Muat ulang model", "Reload models"), tint = Mint)
+                MiniArt(R.drawable.pal_refresh, tr("Muat ulang model", "Reload models"), size = 30)
             }
         }
         Row(Modifier.fillMaxWidth().weight(1f).background(colors.surface, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).padding(top = 8.dp)) {
@@ -193,7 +193,7 @@ internal fun ModelPreferenceRows(preferences: AppPreferences, update: (AppPrefer
     var expanded by remember { mutableStateOf(false) }
     Box {
         ModelOption(tr("Penalaran", "Reasoning"), effortLabel(current), "model_effort", { expanded = true }) {
-            Icon(Icons.Default.Speed, null, Modifier.size(20.dp), tint = Lilac)
+            MiniArt(R.drawable.pal_tune, size = 26)
         }
         AppMenu(expanded, { expanded = false }) {
             if (!agent && supported.isEmpty()) Text(
@@ -216,7 +216,7 @@ internal fun ModelPreferenceRows(preferences: AppPreferences, update: (AppPrefer
     val restrict = if (agent) tr("Tolak otomatis", "Auto-deny") else "Chat Only"
     Box {
         ModelOption(tr("Izin tindakan", "Approvals"), if (limited) restrict else if (autoRead) "Auto Read" else manual, "model_approval", { permission = true }) {
-            Icon(Icons.Default.VerifiedUser, null, Modifier.size(20.dp), tint = Mint)
+            MiniArt(R.drawable.pal_shield, size = 26)
         }
         AppMenu(permission, { permission = false }) {
             val choices = if (!agent && onAutoRead != null) listOf(manual, "Auto Read", restrict) else listOf(manual, restrict)

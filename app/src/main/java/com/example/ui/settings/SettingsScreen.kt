@@ -26,13 +26,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SmartToy
@@ -155,6 +153,8 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     var legalDocument by remember { mutableStateOf<AppDocument?>(null) }
     var showSettingsModelPicker by remember { mutableStateOf(false) }
+    var showModelTest by remember { mutableStateOf(false) }
+    if (isTabActive && activeSection == "provider" && showModelTest) ModelTestDialog(hermesClient, uiState.buildServerConfig(), onUse = { viewModel.updateHermesModel(it) }, onDismiss = { showModelTest = false })
     if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false },
         title = { Text(tr("Hapus profil?", "Delete profile?")) },
         text = { Text(tr("Hapus ${uiState.activeProfile.name} dari perangkat ini?", "Remove ${uiState.activeProfile.name} from this device?")) },
@@ -528,10 +528,11 @@ fun SettingsScreen(
                 "provider" -> {
                     item("provider_fields") {
                         Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                            ProviderFields(uiState, viewModel) { focus.clearFocus(); showSettingsModelPicker = true }
+                            ProviderFields(uiState, viewModel, testModels = { focus.clearFocus(); showModelTest = true }) { focus.clearFocus(); showSettingsModelPicker = true }
                         }
                     }
-                    item("provider_test") { TestConnection(true, uiState.isTestingHermes || uiState.isCheckingAccess, uiState.hermesTestResult, viewModel::testHermesEndpoint) }
+                    item("provider_test") { TestConnection(true, uiState.isTestingHermes || uiState.isCheckingAccess, uiState.hermesTestResult,
+                        viewModel::testHermesEndpoint, accountSession = uiState.hermesProvider == "chatgpt") }
                 }
                 "updates" -> item("updates") { UpdatePanel(isTabActive) }
                 "about" -> {

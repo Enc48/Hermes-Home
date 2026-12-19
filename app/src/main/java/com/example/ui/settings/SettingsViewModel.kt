@@ -9,6 +9,7 @@ import com.example.data.model.HostMascot
 import com.example.data.model.ServerConfig
 import com.example.data.model.LlmProvider
 import com.example.data.model.LlmProviderSettings
+import com.example.data.model.isCustomProvider
 import com.example.data.security.EncryptedStorage
 import com.jcraft.jsch.JSch
 import kotlinx.coroutines.Dispatchers
@@ -208,14 +209,51 @@ class SettingsViewModel(
         _uiState.update { it.copy(hermesKeyVisible = !it.hermesKeyVisible) }
     }
 
+    fun useChatGptSession(reference: String) {
+        val state = _uiState.value
+        if (state.hermesProvider != LlmProvider.CHATGPT.id) return
+        stopChecks()
+        _uiState.update { it.copy(hermesKey = reference, hermesUrl = LlmProvider.CHATGPT.baseUrl,
+            hermesKeyVisible = false, hermesTestResult = null, detectedModels = emptyList()) }
+    }
+
+    internal fun useChatGptModels(profile: String, reference: String, models: List<String>) {
+        _uiState.update { current ->
+            if (current.activeProfileId != profile || current.hermesProvider != LlmProvider.CHATGPT.id ||
+                current.hermesKey != reference) current
+            // The model chooser already lists the catalog; only fill an empty selection.
+            else current.copy(hermesModel = current.hermesModel.ifBlank { models.firstOrNull().orEmpty() })
+        }
+    }
+
     fun updateHermesModel(model: String) {
         if (pendingCheck != null || _uiState.value.accessResult != null) stopChecks()
         _uiState.update { it.copy(hermesModel = model, hermesTestResult = null) }
     }
 
-    fun selectProvider(provider: LlmProvider) {
+    fun selectProvider(provider: LlmProvider) = selectProviderId(provider.id)
+
+    fun selectProviderId(id: String) {
         stopChecks()
-        _uiState.update { current -> current.withProviderFields(current.buildServerConfig().selectProvider(provider)) }
+        _uiState.update { current -> current.withProviderFields(current.buildServerConfig().selectProviderId(id)) }
+    }
+
+    fun addCustomServer(name: String) {
+        stopChecks()
+        _uiState.update { current -> current.withProviderFields(current.buildServerConfig().addCustomServer(name)) }
+    }
+
+    fun renameCustomServer(name: String) {
+        _uiState.update { current ->
+            val id = current.hermesProvider
+            if (!isCustomProvider(id)) current
+            else current.copy(llmProviders = current.llmProviders + (id to (current.llmProviders[id] ?: LlmProviderSettings()).copy(name = name.take(40))))
+        }
+    }
+
+    fun removeCustomServer() {
+        stopChecks()
+        _uiState.update { current -> current.withProviderFields(current.buildServerConfig().removeCustomServer(current.hermesProvider)) }
     }
 
     fun clearStatusMessage() {

@@ -26,6 +26,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import com.example.data.model.LlmProvider
+import com.example.data.model.isCustomProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.content.ClipData
@@ -567,7 +568,7 @@ fun HermesChatScreen(
         encryptedStorage?.saveConfig(updated)
         onConfigUpdated?.invoke(updated)
         modelPicker = false
-        Toast.makeText(context, "${LlmProvider.fromId(updated.hermesProvider).label} · ${updated.hermesModel}", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "${updated.providerLabel()} · ${updated.hermesModel}", Toast.LENGTH_SHORT).show()
     }
 
     fun handleInteractiveAction(actionType: String?, actionValue: String) {
@@ -717,7 +718,7 @@ fun HermesChatScreen(
                         role = "assistant",
                         content = """
                             *Konfigurasi saat /status dijalankan*
-                            • Provider: ${LlmProvider.fromId(serverConfig.hermesProvider).label}
+                            • Provider: ${serverConfig.providerLabel()}
                             • Profil Aktif: *$activeProfileName*
                             • SSH Host: `${serverConfig.sshHost}:${serverConfig.sshPort}`
                             • Base URL: `${serverConfig.hermesBaseUrl}`
@@ -1008,6 +1009,7 @@ fun HermesChatScreen(
                     onSettings = onOpenSettings, onProvider = ::useProvider, onAgents = { agentSheet = true }, agentName = agentLabel,
                     onQuickAgent = { requestedAgent = AgentKind.HERMES },
                     onClaw = if (hasSavedClaw) ({ requestedAgent = AgentKind.CLAW }) else null,
+                    customName = serverConfig.customName(),
                     activity = activity?.headline())
                 if (wrongTarget) TextButton({ agentSheet = true }, Modifier.fillMaxWidth()) {
                     Text(tr("Tujuan berbeda. Pilih koneksi asal atau mulai chat baru.", "Different destination. Choose the original connection or start a new chat."))
@@ -1218,10 +1220,11 @@ fun HermesChatScreen(
                     })
                 ChatComposer(inputText, { inputText = it; commandMenu = false; suggestCommands = it.startsWith('/') && it.none(Char::isWhitespace) }, preferences, busy || wrongTarget, menuVisible,
                     { replying = null; commandMenu = !menuVisible; suggestCommands = false }, send, uploads,
-                    agentLabel ?: if (upload != null && serverConfig.hermesProvider == "custom") {
+                    agentLabel ?: if (upload != null && isCustomProvider(serverConfig.hermesProvider)) {
                         android.net.Uri.parse(serverConfig.hermesBaseUrl).host ?: tr("server pilihan", "selected server")
-                    } else LlmProvider.fromId(serverConfig.hermesProvider).label, ::removeUpload,
-                    onPick = pick, allowPdf = allowPdf, loading = picking, reply = replying, cancelReply = { replying = null }, jump = ::jumpTo,
+                    } else serverConfig.providerLabel(), ::removeUpload,
+                    onPick = pick, allowPdf = allowPdf, allowPhoto = connection != null || serverConfig.hermesProvider != "chatgpt",
+                    loading = picking, reply = replying, cancelReply = { replying = null }, jump = ::jumpTo,
                     onModel = ::chooseModel, agentMode = connection != null,
                     modelName = when {
                         hermesAgent != null -> hermesAgent.selection?.id ?: catalog?.current?.id ?: hermesAgent.model
@@ -1240,12 +1243,12 @@ fun HermesChatScreen(
     if (modelPicker && isTabActive) ChatModelPicker(serverConfig, modelQuery, onApply = ::applyModel, fromAgent = connection != null,
         onDismiss = { modelPicker = false }, onConfigure = { modelPicker = false; onConfigureProvider(it) },
         profile = profileId, options = { selected ->
-            val sameTarget = connection == null && selected.isSshConfigured &&
+            val sameTarget = connection == null && selected.hermesProvider != "chatgpt" && selected.isSshConfigured &&
                 remember(selected, profileId) { com.example.data.hermes.photoBinding(profileId, selected, null) } == binding
             ModelPreferenceRows(preferences, onPreferencesUpdated, autoRead = sameTarget && autoRead,
                 onAutoRead = if (sameTarget) ({ enabled -> autoRead = enabled }) else null,
                 autoTarget = if (sameTarget) "${selected.sshUser}@${selected.sshHost}:${selected.sshPort} → " +
-                    (runCatching { java.net.URI(selected.hermesBaseUrl).host }.getOrNull() ?: LlmProvider.fromId(selected.hermesProvider).label) else "",
+                    (runCatching { java.net.URI(selected.hermesBaseUrl).host }.getOrNull() ?: selected.providerLabel()) else "",
                 supported = remember(selected, routerCatalog) { selected.effortLevels(routerCatalog) })
         },
         loadModels = hermesClient::fetchAvailableModels)

@@ -64,6 +64,54 @@ internal fun parseContainers(output: String): List<DockerContainer> = output.lin
         DockerContainer(fields[0], fields[1], fields[2])
     }.sortedBy { it.name.lowercase() }.toList()
 
+internal enum class DockerAction(val verb: String) { START("start"), STOP("stop"), RESTART("restart") }
+
+internal data class ContainerDetail(
+    val status: String, val startedAt: String, val exitCode: Int?, val restarts: Int?, val policy: String, val ports: List<String>
+)
+
+// Container names come from `docker ps`, but only conservative names reach a shell command.
+private val DOCKER_NAME = Regex("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
+internal fun isControllableContainer(name: String) = DOCKER_NAME.matches(name)
+
+internal fun dockerDetailCommand(name: String): String {
+    require(isControllableContainer(name)) { "Invalid container name" }
+    return "docker inspect --format '{{.State.Status}}|{{.State.StartedAt}}|{{.State.ExitCode}}|{{.RestartCount}}|" +
+        "{{.HostConfig.RestartPolicy.Name}}|{{range ${'$'}p, ${'$'}_ := .NetworkSettings.Ports}}{{${'$'}p}} {{end}}' $name 2>&1"
+}
+
+// The last 200 lines, bounded again by size. Logs are displayed on this phone only.
+internal fun dockerLogsCommand(name: String): String {
+    require(isControllableContainer(name)) { "Invalid container name" }
+    return "docker logs --tail 200 --timestamps $name 2>&1 | tail -c 65536"
+}
+
+internal fun dockerActionCommand(name: String, action: DockerAction): String {
+    require(isControllableContainer(name)) { "Invalid container name" }
+    return "docker ${action.verb} $name 2>&1"
+}
+
+internal fun parseContainerDetail(output: String): ContainerDetail {
+    val fields = output.trim().lineSequence().firstOrNull().orEmpty().split('|', limit = 6)
+    if (fields.size != 6 || fields[0].isBlank() || fields.any { it.any(Char::isISOControl) }) throw IOException("Invalid container detail")
+    return ContainerDetail(fields[0], fields[1].takeUnless { it.startsWith("0001-") }.orEmpty(),
+        fields[2].toIntOrNull(), fields[3].toIntOrNull(), fields[4], fields[5].split(' ').filter { it.isNotBlank() })
+}
+
+internal suspend fun readContainerDetail(session: Session, name: String): ContainerDetail = withContext(Dispatchers.IO) {
+    parseContainerDetail(readProbe(session, dockerDetailCommand(name), 16 * 1024, requireSuccess = true))
+}
+
+internal suspend fun readContainerLogs(session: Session, name: String): String = withContext(Dispatchers.IO) {
+    readProbe(session, dockerLogsCommand(name), 96 * 1024).trimEnd('\n', '\r')
+}
+
+internal suspend fun runContainerAction(session: Session, name: String, action: DockerAction) = withContext(Dispatchers.IO) {
+    // stop and restart wait for the container's grace period. A timeout leaves the result unknown.
+    readProbe(session, dockerActionCommand(name, action), 4 * 1024, requireSuccess = true, timeoutMs = 45_000)
+    Unit
+}
+
 internal suspend fun readServerMetrics(session: Session): ServerMetrics =
     parseMetrics(readProbe(session, METRICS_COMMAND, 8192))
 
@@ -83,7 +131,8 @@ internal suspend fun readTmuxHistory(session: Session, target: TmuxTarget): List
         .lineSequence().take(2048).map { it.take(4096) }.toList().asReversed()
 }
 
-private suspend fun readProbe(session: Session, command: String, limit: Int, requireSuccess: Boolean = false): String = withContext(Dispatchers.IO) {
+private suspend fun readProbe(session: Session, command: String, limit: Int, requireSuccess: Boolean = false,
+    timeoutMs: Long = 8_000): String = withContext(Dispatchers.IO) {
     val channel = session.openChannel("exec") as ChannelExec
     try {
         channel.setCommand(command)
@@ -91,7 +140,7 @@ private suspend fun readProbe(session: Session, command: String, limit: Int, req
         channel.connect(5_000)
         val bytes = ByteArrayOutputStream()
         val buffer = ByteArray(1024)
-        withTimeoutOrNull(8_000) {
+        withTimeoutOrNull(timeoutMs) {
             while (true) {
                 if (input.available() > 0) {
                     val n = input.read(buffer)
@@ -101,13 +150,17 @@ private suspend fun readProbe(session: Session, command: String, limit: Int, req
                 } else if (channel.isClosed) break else delay(50)
             }
             // An empty successful list is different from a missing CLI or denied socket.
-            if (requireSuccess && channel.exitStatus != 0) throw IOException("History unavailable")
+            val text = bytes.toString("UTF-8")
+            if (requireSuccess && channel.exitStatus != 0) {
+                // Docker's own message (for example permission denied) helps; it never contains our credentials.
+                throw IOException(text.trim().lineSequence().firstOrNull().orEmpty().take(200).ifBlank { "Command failed" })
+            }
             if (command == DOCKER_COMMAND && channel.exitStatus != 0) throw IOException("Docker unavailable")
             if (command == TMUX_VERSION_COMMAND) {
                 if (channel.exitStatus < 0) throw IOException("SSH closed before tmux returned a status")
                 if (channel.exitStatus != 0) return@withTimeoutOrNull ""
             }
-            bytes.toString("UTF-8")
+            text
         } ?: throw IOException("Probe timed out")
     } finally {
         channel.disconnect()
