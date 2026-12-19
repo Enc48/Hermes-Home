@@ -69,13 +69,14 @@ internal fun HomeLayout(host: String, onSettings: () -> Unit, onRefresh: (() -> 
 private fun RoundIcon(icon: ImageVector, description: String? = null) {
     val colors = MaterialTheme.colorScheme
     if (description == null) {
-        val tint = when (icon) {
-            Icons.Default.Memory, Icons.Default.Language -> Mint
-            Icons.Default.Storage -> Lilac
-            Icons.Default.Schedule -> Gold
-            else -> colors.primary
-        }
-        Icon(icon, null, Modifier.size(22.dp), tint = tint)
+        MiniArt(when (icon) {
+            Icons.Default.Memory -> R.drawable.pal_server_mini
+            Icons.Default.Language -> R.drawable.pal_world
+            Icons.Default.Storage -> R.drawable.pal_folder_mini
+            Icons.Default.Schedule -> R.drawable.pal_house
+            Icons.Default.ViewInAr -> R.drawable.pal_container
+            else -> R.drawable.pal_terminal
+        }, size = 28)
         return
     }
     Box(Modifier.size(38.dp).background(colors.surface, CircleShape)
@@ -108,20 +109,18 @@ internal fun ServerOverview(metrics: ServerMetrics?, updated: Long, failed: Bool
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().testTag("server_overview"), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         val dark = IsDarkAppearance
-        val ink = if (dark) Color.White else Color(0xff123d82)
+        val ink = colors.onPrimaryContainer
         BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(23.dp))
-            .background(if (dark) Color(0xff283e89) else Color(0xffc7e6ff))) {
+            .background(colors.primaryContainer)) {
             val compact = maxWidth < 330.dp || LocalDensity.current.fontScale > 1.2f
             Image(painterResource(if (dark) R.drawable.sky_night else R.drawable.sky_day), null,
-                Modifier.matchParentSize(), contentScale = ContentScale.FillBounds)
+                Modifier.matchParentSize(), contentScale = ContentScale.FillBounds, alpha = if (dark) .28f else .4f)
             CompanionArt(Pal.Server, Modifier.align(Alignment.BottomEnd)
                 .padding(end = if (compact) 8.dp else 34.dp, bottom = 14.dp)
                 .size(if (compact) 82.dp else 124.dp), updated)
             Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.size(40.dp).background(Color(0xffe3eeff), CircleShape), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.Terminal, null, Modifier.size(22.dp), tint = Color(0xff123d82))
-                    }
+                    MiniArt(R.drawable.pal_terminal, size = 40)
                     Column(Modifier.weight(1f)) {
                         Text(tr("SSH aktif", "SSH connected"), color = ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         if (metrics != null) {
@@ -189,13 +188,13 @@ internal fun ServerOverview(metrics: ServerMetrics?, updated: Long, failed: Bool
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (label == "Uptime") {
                             Text(tr("Waktu sejak server menyala", "Time since server started"), color = colors.onSurfaceVariant)
-                            Column(Modifier.fillMaxWidth().background(colors.primaryContainer, FieldShape).padding(18.dp)) {
+                            Column(Modifier.fillMaxWidth().background(colors.background, FieldShape).padding(18.dp)) {
                                 Text(if (seconds == null) "—" else dayText, style = MaterialTheme.typography.headlineMedium,
-                                    fontWeight = FontWeight.Bold, color = colors.onPrimaryContainer)
+                                    fontWeight = FontWeight.Bold, color = colors.onSurface)
                                 Text(clock, style = MaterialTheme.typography.headlineSmall, color = colors.primary,
                                     fontFamily = com.example.ui.theme.TerminalFont)
                                 Text(tr("Jam · Menit · Detik", "Hours · Minutes · Seconds"),
-                                    color = colors.onPrimaryContainer, style = MaterialTheme.typography.bodySmall)
+                                    color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                             }
                         } else if (capacity != null) {
                             Row(Modifier.fillMaxWidth().background(colors.background, FieldShape).padding(16.dp),
@@ -208,11 +207,11 @@ internal fun ServerOverview(metrics: ServerMetrics?, updated: Long, failed: Bool
                                 }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Icon(Icons.Default.PieChart, null, Modifier.size(20.dp), tint = colors.primary)
+                                MiniArt(R.drawable.pal_used, size = 24)
                                 Text(tr("Terpakai", "Used") + ": " + amount(capacity.usedKiB))
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Icon(Icons.Default.CheckCircle, null, Modifier.size(20.dp), tint = Mint)
+                                MiniArt(R.drawable.pal_tick, size = 24)
                                 Text(tr("Tersedia", "Available") + ": " + amount(capacity.totalKiB - capacity.usedKiB), fontWeight = FontWeight.Bold)
                             }
                         } else Text("—")

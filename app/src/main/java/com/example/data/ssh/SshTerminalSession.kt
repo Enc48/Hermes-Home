@@ -45,6 +45,22 @@ class SshTerminalSession(
         return snapshot
     }
 
+    internal suspend fun containerDetail(name: String): ContainerDetail {
+        val current = checkNotNull(session)
+        return readContainerDetail(current, name).also { check(current === session && current.isConnected) }
+    }
+
+    internal suspend fun containerLogs(name: String): String {
+        val current = checkNotNull(session)
+        return readContainerLogs(current, name).also { check(current === session && current.isConnected) }
+    }
+
+    internal suspend fun containerAction(name: String, action: DockerAction) {
+        val current = checkNotNull(session)
+        check(current.isConnected)
+        runContainerAction(current, name, action)
+    }
+
     internal suspend fun metrics(): ServerMetrics {
         val current = checkNotNull(session) // Local and disconnected sessions have no SSH transport.
         val snapshot = readServerMetrics(current)
