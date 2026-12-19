@@ -117,11 +117,25 @@ android {
       isShrinkResources = false
       matchingFallbacks += listOf("release")
     }
+    // Experimental smaller build. It installs beside the regular preview (own package id and
+    // data) so a startup failure on a device cannot affect the installed app. Only tree shaking:
+    // no obfuscation and no optimizer. Not verified on hardware; see docs/performance.md.
+    create("lean") {
+      initWith(getByName("compact"))
+      applicationIdSuffix = ".lean"
+      versionNameSuffix = "-lean-preview"
+      isMinifyEnabled = true
+      isShrinkResources = true
+      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro", "proguard-lean.pro")
+      matchingFallbacks += listOf("compact", "release")
+    }
   }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
   }
+  // The app ships Indonesian and English only; library translations for other languages are dead weight.
+  androidResources { localeFilters += listOf("en", "in", "id") }
   buildFeatures {
     compose = true
     buildConfig = true
