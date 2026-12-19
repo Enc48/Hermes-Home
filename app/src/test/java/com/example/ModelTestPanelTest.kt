@@ -9,7 +9,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import com.example.data.hermes.HermesApiClient
 import com.example.data.model.ServerConfig
 import com.example.ui.settings.ModelTestBoard
-import com.example.ui.settings.ModelTestDialog
+import com.example.ui.settings.ModelTestPanel
 import com.example.ui.settings.ModelTestResult
 import com.example.ui.settings.formatLatency
 import com.example.ui.settings.rankedResults
@@ -37,8 +37,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [28], qualifiers = "w393dp-h800dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ModelTestPanelTest {
-    val compose = createComposeRule()
-    @get:Rule val rules: org.junit.rules.RuleChain = org.junit.rules.RuleChain.outerRule(RetryRule()).around(compose)
+    @get:Rule val compose = createComposeRule()
 
     @Before fun clean() {
         ModelTestBoard.clear()
@@ -56,7 +55,7 @@ class ModelTestPanelTest {
             compose.waitForIdle()
             if (condition()) return
             // Dialog windows can miss frames late in a long JVM run; push one through explicitly.
-            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(20))
             compose.mainClock.advanceTimeByFrame()
             Thread.sleep(50)
         }
@@ -126,7 +125,7 @@ class ModelTestPanelTest {
             server.dispatcher = provider(listOf("alpha", "beta", "gamma"), setOf("beta"), sent)
             val config = ServerConfig(hermesBaseUrl = server.url("/v1").toString(), hermesModel = "alpha")
             ModelTestBoard.add(ModelTestResult("Elsewhere", "other-model", true, 2100, "OK"))
-            compose.setContent { MyApplicationTheme(darkTheme = true) { ModelTestDialog(HermesApiClient(), config) {} } }
+            compose.setContent { MyApplicationTheme(darkTheme = true) { ModelTestPanel(HermesApiClient(), config) {} } }
             reveal("model_test_run_beta")
             assertTrue(sent.isEmpty())
             reveal("model_test_run_alpha")
@@ -149,7 +148,7 @@ class ModelTestPanelTest {
             val sent = mutableListOf<String>()
             server.dispatcher = provider((1..12).map { "model-$it" }, sent = sent)
             val config = ServerConfig(hermesBaseUrl = server.url("/v1").toString(), hermesModel = "model-1")
-            compose.setContent { MyApplicationTheme(darkTheme = true) { ModelTestDialog(HermesApiClient(), config) {} } }
+            compose.setContent { MyApplicationTheme(darkTheme = true) { ModelTestPanel(HermesApiClient(), config) {} } }
             reveal("model_test_search")
             compose.onNodeWithTag("model_test_search").performTextInput("model-12")
             reveal("model_test_run_model-12")
@@ -162,7 +161,7 @@ class ModelTestPanelTest {
         MockWebServer().use { server ->
             server.dispatcher = object : Dispatcher() { override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(403) }
             val config = ServerConfig(hermesBaseUrl = server.url("/v1").toString(), hermesModel = "chosen")
-            compose.setContent { MyApplicationTheme(darkTheme = true) { ModelTestDialog(HermesApiClient(), config) {} } }
+            compose.setContent { MyApplicationTheme(darkTheme = true) { ModelTestPanel(HermesApiClient(), config) {} } }
             compose.waitUntil(60_000) { compose.onAllNodesWithTag("model_test_list_error").fetchSemanticsNodes().isNotEmpty() }
             // The chosen model stays in the list and can be tested; the bottom button counts it.
             settle { runCatching { compose.onNodeWithTag("model_test_all").assertTextContains("(1)", substring = true).assertIsEnabled() }.isSuccess }
@@ -176,7 +175,7 @@ class ModelTestPanelTest {
             val sent = mutableListOf<String>()
             server.dispatcher = provider(listOf("alpha", "beta", "gamma"), setOf("gamma"), sent)
             val config = ServerConfig(hermesBaseUrl = server.url("/v1").toString(), hermesModel = "alpha")
-            compose.setContent { MyApplicationTheme(darkTheme = true) { ModelTestDialog(HermesApiClient(), config) {} } }
+            compose.setContent { MyApplicationTheme(darkTheme = true) { ModelTestPanel(HermesApiClient(), config) {} } }
             reveal("model_test_run_beta")
             settle { runCatching { compose.onNodeWithTag("model_test_all").assertTextContains("(3)", substring = true).assertIsEnabled() }.isSuccess }
             compose.onNodeWithTag("model_test_all").performClick()
@@ -211,7 +210,7 @@ class ModelTestPanelTest {
             server.dispatcher = provider(listOf("alpha", "beta", "gamma"), setOf("beta"))
             val config = ServerConfig(hermesBaseUrl = server.url("/v1").toString(), hermesModel = "alpha")
             val used = mutableListOf<String>()
-            compose.setContent { MyApplicationTheme(darkTheme = true) { ModelTestDialog(HermesApiClient(), config, onUse = { used += it }) {} } }
+            compose.setContent { MyApplicationTheme(darkTheme = true) { ModelTestPanel(HermesApiClient(), config, onUse = { used += it }) {} } }
             reveal("model_test_run_gamma")
             // Nothing offers a switch before a model has passed.
             assertTrue(compose.onAllNodesWithTag("model_test_use_gamma").fetchSemanticsNodes().isEmpty())

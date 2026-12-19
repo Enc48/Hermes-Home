@@ -94,6 +94,12 @@ internal suspend fun runModelTest(
 
 @Composable
 internal fun ModelTestDialog(client: HermesApiClient, config: ServerConfig, onUse: ((String) -> Unit)? = null, onDismiss: () -> Unit) {
+    FixedListDialog(onDismiss = onDismiss) { ModelTestPanel(client, config, onUse, onDismiss) }
+}
+
+/** The dialog's content, kept separate so tests can drive it without a platform dialog window. */
+@Composable
+internal fun ModelTestPanel(client: HermesApiClient, config: ServerConfig, onUse: ((String) -> Unit)? = null, onDismiss: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
@@ -156,7 +162,7 @@ internal fun ModelTestDialog(client: HermesApiClient, config: ServerConfig, onUs
         }
     }
 
-    FixedListDialog(onDismiss = onDismiss) {
+    run {
         Column(Modifier.fillMaxWidth().testTag("model_test_dialog")) {
             Row(Modifier.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 MiniArt(R.drawable.pal_spark, size = 44)
